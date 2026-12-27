@@ -38,7 +38,9 @@ def _matrix(rows: list[Row]) -> NDArray[np.float32]:
     return data
 
 
-def trace(documents: list[Row], queries: list[Row], *, historical: bool) -> list[Row]:
+def trace(
+    documents: list[Row], queries: list[Row], *, historical: bool, delayed: bool = False
+) -> list[Row]:
     if len({(d["id"], d["revision"]) for d in documents}) != len(documents):
         raise ValueError("duplicate document revision")
     if len({q["id"] for q in queries}) != len(queries):
@@ -51,8 +53,16 @@ def trace(documents: list[Row], queries: list[Row], *, historical: bool) -> list
         groups.setdefault(cutoff, []).append(i)
         result.append({"id": query["id"], "hits": []})
 
+    final_release = max(
+        (doc["available_at"] for doc in documents if doc["available_at"] is not None),
+        default=None,
+    )
     for cutoff, positions in groups.items():
         live = _snapshot(documents, cutoff)
+        if delayed:
+            # Simulate an embedding job that missed the last release. Metadata
+            # is current, so superseded documents and deletions stay hidden.
+            live = [row for row in live if row["available_at"] != final_release]
         if not live:
             continue
         matrix = _matrix(live)
@@ -77,7 +87,7 @@ def main() -> None:
     parser.add_argument(
         "directory", type=Path, help="contains documents.jsonl and queries.jsonl"
     )
-    parser.add_argument("--mode", required=True, choices=["final", "historical"])
+    parser.add_argument("--mode", required=True, choices=["final", "historical", "delayed"])
     parser.add_argument("--out", required=True, type=Path, help="new JSONL file")
     args = parser.parse_args()
     faiss.omp_set_num_threads(1)
@@ -85,7 +95,8 @@ def main() -> None:
         rows = trace(
             _read(args.directory / "documents.jsonl"),
             _read(args.directory / "queries.jsonl"),
-            historical=args.mode == "historical",
+            historical=args.mode != "final",
+            delayed=args.mode == "delayed",
         )
         with args.out.open("x", encoding="utf-8") as f:
             for row in rows:

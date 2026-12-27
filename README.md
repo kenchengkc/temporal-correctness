@@ -43,6 +43,11 @@ corpus. The panel deliberately includes API changes. These numbers measure
 document provenance and retrieval on this sample. They do not measure
 generated answer quality or pretraining contamination.
 
+A [simulated delayed embedding batch](examples/sklearn_history/FAISS.md#a-delayed-embedding-batch)
+shows why aggregate recall can miss a broken release. Every returned
+document was valid and overall recall was **96.7%**. Recall for the last
+release dropped to **76.7%**. A 95% per-release gate caught the failure.
+
 ## Try it locally
 
 Use Python 3.11+ and Rust 1.89+ in a fresh virtual environment. From the
