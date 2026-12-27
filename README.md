@@ -1,113 +1,122 @@
 # Revision Index
 
-**Which record could a model have used at decision time?** A Rust engine
-for point-in-time joins over corrected data, with Python bindings, a Polars
-adapter and a Parquet audit command.
+[![Verify](https://github.com/kenchengkc/temporal-correctness/actions/workflows/verify.yml/badge.svg)](https://github.com/kenchengkc/temporal-correctness/actions/workflows/verify.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-006456)](LICENSE)
 
-On July 15, 2025, the most recent published US real GDP growth estimate
-was **−0.5% for Q1**. A table deduplicated to its final sampled revisions
-and joined on quarter end gives **+3.8% for Q2**. That figure came out
-on September 25. Both values are real. Only the first was available in July.
+**Could your retriever have returned that document when the question was asked?**
 
-[![Interactive replay comparing the available GDP estimate with the future revision](docs/replay.png)](docs/replay.html)
+Revision Index reconstructs a changing knowledge base at each query timestamp,
+runs exact vector search, and checks the evidence returned by a RAG pipeline.
+It exposes a dependency-free Rust core through Python and a local CLI.
+It also supports [point-in-time joins for ML features](docs/joins.md).
 
-[Download the offline replay](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/replay.html)
-and open it in a browser. Move the publication clock by a second across
-the September release, then switch quarters. [Data, sources and clock
-assumptions](examples/vintages/README.md) · [Index design](docs/design.md) ·
-[Measurements](benchmarks/README.md) · [Audit a feature table](docs/audit.md)
+[Download the interactive report](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/retrieval.html)
+· [Audit your own run](docs/retrieval.md)
+· [Reproduce the study](examples/sklearn_history/README.md)
+· [Read the algorithm](docs/retrieval-design.md)
 
-## Try it
+[![Historical retrieval report with a release timeline and side-by-side document revisions](docs/retrieval.png)](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/retrieval.html)
 
-With Python 3.11+ and Rust 1.89+ installed, run from the repository root in
-a virtual environment.
+## Why version IDs matter
+
+We embedded 30 developer questions and the API summaries from seven
+scikit-learn releases with a fixed MiniLM encoder. For each question and
+release, we asked for five results. We compared the final release against
+a corpus rebuilt at the historical cutoff.
+
+**Matching document IDs alone gave credit for 296 wrong revisions.**
+The two rankings shared 877 of 1,050 IDs, but only 581 exact ID/version
+pairs. A retriever can cite the right API and still show an edit that
+hadn't been published.
+
+| Retrieval strategy | Historical top-five hits recovered | Queries with a visible target found |
+| --- | ---: | ---: |
+| Search latest, discard invalid hits | 581 / 1,050 | 101 / 157 |
+| Search every latest document, filter, then take five | 641 / 1,050 | 103 / 157 |
+| Rank only versions visible at query time | 1,050 / 1,050 | 146 / 157 |
+
+The final row is the exact reference. A separate [Faiss replay](examples/sklearn_history/FAISS.md)
+rebuilt the index at each cutoff and agreed on all 1,050 hits. The target
+column counts questions with at least one designated API in the historical
+corpus. The panel deliberately includes API changes. These numbers measure
+document provenance and retrieval on this sample. They do not measure
+generated answer quality or pretraining contamination.
+
+## Try it locally
+
+Use Python 3.11+ and Rust 1.89+ in a fresh virtual environment. From the
+repository root, run the three-query [fixture](examples/retrieval).
+It needs no downloaded model, credentials or running service.
 
 ```sh
-python -m pip install '.[polars]'
-python -m examples.vintages
+python -m pip install .
+d=examples/retrieval
+revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --run "$d/run.jsonl" --min-recall 1 --html demo.html
 ```
 
-The replay checks all 183 daily decisions in a seven-row sample against
-a simple scan. A deliberately leaky join gets 177 wrong. That count depends
-on the six BEA releases and the date window in this example.
+Open `demo.html` in a browser. In the first question, the latest search
+returns two future revisions. Filtering them leaves no results. Historical
+search recovers the guide and the note. The supplied trace matches all six
+expected hits. Replace it with your own [recorded results](docs/retrieval.md#recorded-results)
+to check an existing system in CI.
 
-To start with just the Python standard library, run `python replay.py` and
-`python -m unittest`. The [reference scan](docs/reference.md) also includes
-a failure minimizer. The Rust core has no runtime dependencies.
-
-## Query two clocks independently
+## Use the index in Python
 
 ```python
-from revision_index import History, Revision, Timeline, Timestamp
+from revision_index.retrieval import Document, VectorIndex
 
-def t(seconds):
-    return Timestamp(seconds, "s")
+index = VectorIndex([
+    Document("guide", revision=1, available_at=10, vector=[0.8, 0.6]),
+    Document("guide", revision=2, available_at=20, vector=[0.0, 1.0]),
+    Document("note", revision=1, available_at=12, vector=[0.6, 0.8]),
+    Document("note", revision=2, available_at=30, vector=None),
+], dimension=2)
 
-rows = [
-    Revision("X", "A", 1, t(10), t(12), 101),
-    Revision("X", "B", 1, t(20), t(21), 200),
-    Revision("X", "A", 2, t(10), t(24), 109),
-    Revision("X", "B", 2, t(20), t(30), deleted=True),
+queries = [[1, 0], [1, 0], [1, 0]]
+hits = index.search_many(queries, cutoffs=[15, 20, 30], k=1)
+assert [(h.id, h.revision) for [h] in hits] == [
+    ("guide", 1), ("note", 1), ("guide", 2)
 ]
-
-history = History(rows, unit="s")
-assert history.lookup("X", event_cutoff=10, known_at=11) is None
-assert history.lookup("X", event_cutoff=10, known_at=12) == 0
-assert history.lookup("X", event_cutoff=10, known_at=24) == 2
-assert history.lookup_many(["X", "X"], [25, 30]) == [1, 2]
-
-timeline = Timeline(rows, unit="s")
-assert timeline.changes("X") == [(12, 0), (21, 1), (30, 2)]
 ```
 
-The answer is a **zero-based source position** or `None`. A correction to
-A at 24 leaves B in the lead. Deleting B at 30 exposes the corrected A.
-A null payload still counts as a match. Unknown availability is excluded
-and listed by `history.unknown("X")`.
+A higher revision replaces the previous vector at its release time. A
+null vector deletes an ID. Missing availability excludes a revision.
+Search orders visible rows by inner product, breaking ties by document ID.
+Normalize both sides for cosine similarity.
 
-| Workload | API | What is stored |
-| --- | --- | --- |
-| One inspection or a small test | [historical_join](python/temporal_correctness/__init__.py) | Direct Python scan |
-| Repeated independent cutoffs | [History](src/history.rs) | Shared tree versions by availability |
-| Same cutoff for both clocks | [Timeline](src/timeline.rs) | Only changes to the winning row |
-| Existing feature table | [revision-audit](docs/audit.md) | Row-level evidence of incorrect lineage |
+## How it works
 
-For the latest eligible event, first select the highest visible revision
-of each event, then discard tombstones. Resolve event-time ties by the
-lexicographically greatest event ID. Both time bounds are inclusive.
-Event times must be immutable across revisions. See the
-[correctness argument and bounds](docs/design.md).
+Each revision has a window when it wins. A centered interval tree stores
+each live vector once and visits only one path for a given cutoff. The
+engine scores all visible documents and maintains a bounded heap. It
+returns exact results even if every top-scoring archived vector was later
+deleted. The index is immutable and in memory. Rebuild when the corpus
+changes.
 
-## Check a pipeline
+For 2,048 documents with 64 revisions each and 384 dimensions, a batch of
+96 top-ten queries took **108 ms** on one CPU thread, versus **240 ms**
+for a binary search per document followed by identical scoring. Building
+the tree took 750 ms. With short histories the advantage shrank or reversed.
+[Workloads, controls and all timings](benchmarks/retrieval.md)
 
-```sh
-python -m examples.vintages.claims gdp-demo
-revision-audit gdp-demo/revisions.parquet gdp-demo/claims.parquet --unit s --out gdp-demo/audit.parquet
-```
+| Task | Starting point |
+| --- | --- |
+| Evaluate a RAG retriever | [Trace format, recall gates and reports](docs/retrieval.md) |
+| Inspect a working ML example | [MiniLM, NumPy and Faiss](examples/sklearn_history/README.md) |
+| Review exact retrieval | [Window construction, proof and costs](docs/retrieval-design.md) |
+| Prevent leakage in feature tables | [Python, Polars and the Parquet audit CLI](docs/joins.md) |
+| Query separate event and knowledge times | [Persistent segment tree](docs/design.md) |
+| Inspect test coverage and reproduce long runs | [Verification](docs/verification.md) |
 
-The example intentionally exits **1** with 177 late releases and 6 correct
-rows. A clean table exits 0. [Input schemas and diagnostics](docs/audit.md)
-
-## Performance and verification
-
-On one Linux VM, grouping a million shuffled probes by entity and knowledge
-time reduced median Rust lookup time from **1,976 ms to 343 ms** on one
-heavily revised series. Both paths took about **285 ms** on sorted probes.
-These numbers exclude index construction. The [benchmark report](benchmarks/README.md)
-also measures setup, full Python batches, peak process memory and a case
-where replaying precomputed change points with Polars was fastest.
+## Development
 
 ```sh
-cargo test --locked
-cargo run --release --example exhaustive -- 3 2
+cargo test --locked --release
 python -m pip install '.[test,bench]'
 python -m pytest -q
-python -m examples.vintages --all-orders
-python -m benchmarks.compare smoke --repeats 1
 ```
 
-[Verification guide](docs/verification.md) · [Independent SQL oracle](checks/oracle.sql)
-
-The index is immutable and in memory. It cannot repair incorrect publication
-timestamps or missing history. The Python adapter copies source columns.
-Measure memory on representative data before scaling it up.
+The default tests run offline after installation. The
+[MIT license](LICENSE) covers the project. External models and source
+archives retain their own licenses.

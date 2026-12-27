@@ -4,7 +4,41 @@ Tests compare source identities, including matches with null or repeated
 values. They exercise the contract on a bounded domain. They cannot prove
 that an upstream data feed or every possible program input is correct.
 
-## Extended run on December 27, 2026
+## Historical vector search
+
+- The [Rust suite](../tests/retrieval.rs) enumerates 16,807 assignments
+  of five revision slots, with five cutoffs and four k values. It compares
+  source positions and scores against independent snapshot reconstruction.
+  The suite also exercises numeric limits, simultaneous changes, concurrent
+  readers and larger shuffled histories.
+- A separate [Hypothesis test](../checks/test_vectors.py) passed 20,000
+  generated examples with seed 20261228 on Linux x86-64, Python 3.12.16,
+  NumPy 2.5.5 and Hypothesis 6.179.0. Each uses nine query/time pairs.
+  The Python oracle narrows values to binary32, accumulates products in order
+  and sorts all winners. Reversals and scalar/batch comparisons are checks
+  on the same examples. The count excludes 1,366 discarded draws.
+- The [trace tests](../checks/test_replay.py) check diagnosis, exit codes,
+  output handling, 64-bit identifiers and HTML data escaping.
+  The [offline report test](../checks/test_report_snapshot.py) verifies
+  that the published report matches the template, questions and counts.
+- For [the MiniLM experiment](../examples/sklearn_history/README.md), the
+  NumPy scan checked 210 historical and 210 final-snapshot lists against
+  Rust, including exact scores. Two runs in separate environments on the
+  same machine produced identical embedding files and HTML. A
+  [separate Faiss run](../examples/sklearn_history/FAISS.md) checked the
+  trace interface. Those experiments require external artifacts and are
+  separate from default CI.
+
+To rerun the extended vector test, install the test extra and run the
+following from the checkout.
+
+```sh
+cargo test --locked --release --test retrieval
+VECTOR_CASES=20000 python -m pytest -q checks/test_vectors.py \
+  --hypothesis-seed 20261228 --hypothesis-show-statistics
+```
+
+## Feature joins on December 27, 2026
 
 [Source revision f5b0b32](https://github.com/kenchengkc/temporal-correctness/commit/f5b0b32c808ad3fba65bcf3d0856e8e407aca713)
 passed [the standard CI matrix](https://github.com/kenchengkc/temporal-correctness/actions/runs/52040994780).
