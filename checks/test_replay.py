@@ -211,3 +211,12 @@ def test_missing_run_entry_must_not_call_a_default_factory() -> None:
     assert not observed
     observed["q"] = []
     assert replay(index, queries, observed=observed)["queries"][0]["observed"] == []
+
+
+def test_malformed_unicode_cannot_stand_in_for_unknown_id() -> None:
+    index = VectorIndex([], dimension=1)
+    malformed = "\ud800"
+    with pytest.raises(ValueError):
+        replay(index, [Query("q", 0, [1], relevant=[malformed])])
+    with pytest.raises(ValueError):
+        replay(index, [Query("q", 0, [1])], observed={"q": [Reference(malformed, 1)]})

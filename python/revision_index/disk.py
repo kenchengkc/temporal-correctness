@@ -56,7 +56,7 @@ CREATE TABLE windows (
 );
 """
 _WINDOW_INPUT = """
-SELECT pos, key, rev, at, deleted FROM records ORDER BY key, rev DESC
+SELECT pos, key, rev, at, deleted FROM records ORDER BY key COLLATE BINARY, rev DESC
 """
 _SCAN = """
 SELECT w.pos, w.rank, w.first, w.last, p.vec
@@ -129,7 +129,7 @@ def _build(db: sqlite3.Connection, docs: Iterable[Document], dimension: int) -> 
     # exposing its name. SQLite can spill index sorts instead of pinning IDs.
     # SQLite resolves a negative cache size against the current page size.
     db.executescript(
-        "PRAGMA page_size=32768;"
+        "PRAGMA encoding='UTF-8'; PRAGMA page_size=32768;"
         + _OPTIONS
         + f"""
         PRAGMA application_id={_APPLICATION};
@@ -193,6 +193,9 @@ class DiskIndex:
                 db.executescript(_OPTIONS + "PRAGMA query_only=ON;")
                 (app,) = db.execute("PRAGMA application_id").fetchone()
                 (version,) = db.execute("PRAGMA user_version").fetchone()
+                # UTF-8 byte order gives the same ID ranks as Rust strings.
+                if db.execute("PRAGMA encoding").fetchone() != ("UTF-8",):
+                    raise ArchiveError("expected UTF-8 archive encoding")
                 if app != _APPLICATION or version != _FORMAT:
                     raise ArchiveError("unsupported archive format or version")
                 meta = db.execute(
@@ -208,6 +211,7 @@ class DiskIndex:
                     or unknown + live > n
                     or not isinstance(digest, str)
                     or len(digest) != 64
+                    or any(x not in "0123456789abcdef" for x in digest)
                 ):
                     raise ArchiveError("invalid archive manifest")
                 self._stats = dict(dimension=dim, rows=n, unknown=unknown, versions=live)
@@ -284,11 +288,12 @@ class DiskIndex:
                 raise ArchiveError("SQLite integrity check failed")
             self._verify_rows(db)
             stored = db.execute(
-                "SELECT pos,rank,first,last,deleted,key FROM windows NOT INDEXED ORDER BY key,first DESC"
+                "SELECT pos,rank,first,last,deleted,key FROM windows NOT INDEXED ORDER BY key COLLATE BINARY,first DESC"
             )
             live = 0
             for expected in _windows(db):
-                if expected != stored.fetchone():
+                actual = stored.fetchone()
+                if expected != actual or not all(type(x) is int for x in actual[:5]):
                     raise ArchiveError(f"incorrect visibility window for row {expected[0]}")
                 live += not expected[4]
             if stored.fetchone() is not None or live != self._stats["versions"]:
@@ -317,6 +322,13 @@ class DiskIndex:
             if vec is not None:
                 if not isinstance(vec, bytes) or len(vec) != 4 * dimension:
                     raise ArchiveError(f"invalid embedding size at row {n}")
+                native = vec
+                if sys.byteorder == "big":
+                    floats = array("f", vec)
+                    floats.byteswap()
+                    native = floats.tobytes()
+                if not finite_vector(native):
+                    raise ArchiveError(f"non-finite embedding at row {n}")
                 digest.update(vec)
                 vectors += 1
             n += 1
@@ -330,7 +342,8 @@ class DiskIndex:
 
     def _record(self, key: str, revision: int) -> _Record | None:
         row = self._connection.execute(
-            "SELECT at,deleted FROM records WHERE key=? AND rev=?", (key, revision - _OFFSET)
+            "SELECT at,deleted FROM records WHERE key COLLATE BINARY=? AND rev=?",
+            (key, revision - _OFFSET),
         ).fetchone()
         return None if row is None else _Record(key, revision, row[0], bool(row[1]))
 
@@ -338,7 +351,7 @@ class DiskIndex:
         row = self._connection.execute(
             """SELECT r.rev, r.at, r.deleted
                FROM windows AS w JOIN records AS r ON r.pos=w.pos
-               WHERE w.key=? AND w.first<=? ORDER BY w.first DESC LIMIT 1""",
+               WHERE w.key COLLATE BINARY=? AND w.first<=? ORDER BY w.first DESC LIMIT 1""",
             (key, t),
         ).fetchone()
         return None if row is None else _Record(key, row[0] + _OFFSET, row[1], bool(row[2]))

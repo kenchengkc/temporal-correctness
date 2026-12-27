@@ -230,3 +230,61 @@ def test_expected_fingerprint_and_invalid_manifest(tmp_path: Path) -> None:
         db.execute("PRAGMA user_version=999")
     with pytest.raises(ArchiveError, match="version"):
         DiskIndex(path)
+
+
+def test_wrong_database_encoding_changes_tie_order(tmp_path: Path) -> None:
+    # UTF-16LE would sort "Ā" before "B". Re-encode an otherwise valid file.
+    src, dest = tmp_path / "src", tmp_path / "utf16"
+    docs = [Document("B", 1, 0, [1]), Document("Ā", 1, 0, [1])]
+    with DiskIndex.build(src, docs, dimension=1) as archive:
+        assert archive.search([1], cutoff=0, k=1)[0].id == "B"
+    with closing(sqlite3.connect(src)) as original, closing(sqlite3.connect(dest)) as db:
+        db.execute("PRAGMA encoding='UTF-16le'")
+        db.executescript("\n".join(original.iterdump()))
+        db.execute("PRAGMA application_id=0x52495658")
+        db.execute("PRAGMA user_version=1")
+    with pytest.raises(ArchiveError, match="encoding"):
+        DiskIndex(dest)
+
+
+def test_wrong_text_collation_does_not_alias_ids(tmp_path: Path) -> None:
+    # Some SQLite writers use case-insensitive text columns by default.
+    src, dest = tmp_path / "src", tmp_path / "nocase"
+    with DiskIndex.build(src, [Document("d", 1, 0, [1])], dimension=1):
+        pass
+    with closing(sqlite3.connect(src)) as original, closing(sqlite3.connect(dest)) as db:
+        sql = "\n".join(original.iterdump())
+        db.executescript(sql.replace("key TEXT", "key TEXT COLLATE NOCASE"))
+        db.execute("PRAGMA application_id=0x52495658")
+        db.execute("PRAGMA user_version=1")
+    with DiskIndex(dest) as reader:
+        reader.verify()
+        report = replay(reader, [Query("q", 0, [1], relevant=["D"])])
+        assert report["queries"][0]["eligible"] == []
+
+
+def test_verify_rechecks_vector_values_even_with_consistent_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "bad"
+    with monkeypatch.context() as fake_writer:
+        fake_writer.setattr("revision_index.disk.finite_vector", lambda x: True)
+        with DiskIndex.build(path, [Document("a", 0, None, [float("inf")])], dimension=1):
+            pass
+    with DiskIndex(path) as db, pytest.raises(ArchiveError):
+        db.verify()
+
+
+def test_verify_rejects_real_rank_even_if_it_compares_equal(tmp_path: Path) -> None:
+    path = tmp_path / "malformed"
+    with DiskIndex.build(path, [Document("a", 0, 1, [1])], dimension=1):
+        pass
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            ALTER TABLE windows RENAME TO old;
+            CREATE TABLE windows AS SELECT pos, CAST(rank AS REAL) AS rank,
+                first, last, deleted, key FROM old;
+            DROP TABLE old;
+        """)
+    with DiskIndex(path) as db, pytest.raises(ArchiveError):
+        db.verify()

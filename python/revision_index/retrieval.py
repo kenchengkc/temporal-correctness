@@ -31,6 +31,7 @@ def _time(t: int) -> int:
 def _identity(key: str, version: int) -> None:
     if type(key) is not str or not key:
         raise ValueError("expected a nonempty document id")
+    key.encode("utf-8")
     _integer(version, "revision", 0, 2**64 - 1)
 
 

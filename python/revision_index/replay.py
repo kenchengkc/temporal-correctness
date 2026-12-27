@@ -152,6 +152,8 @@ def _validate(q: Query) -> None:
         raise TypeError("relevant must be a sequence of document ids")
     if any(not isinstance(x, str) or not x for x in q.relevant):
         raise ValueError("invalid relevant document id")
+    for key in q.relevant:
+        key.encode("utf-8")
     if len(set(q.relevant)) != len(q.relevant):
         raise ValueError("duplicate relevant document id")
 
