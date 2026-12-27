@@ -77,21 +77,13 @@ impl From<RetrievalError> for ScanError {
 struct Query {
     original: usize,
     cutoff: i64,
-    vector: Box<[f32]>,
     visible: usize,
     best: BinaryHeap<Candidate>,
 }
 
 impl Query {
-    fn include(&mut self, window: &Window<'_>, k: usize) {
+    fn include(&mut self, window: &Window<'_>, k: usize, score: f64) {
         self.visible += 1;
-        if k == 0 {
-            return;
-        }
-        let mut score = 0.0;
-        for (&x, &y) in window.vector.iter().zip(&self.vector) {
-            score += f64::from(x) * f64::from(y);
-        }
         let candidate = Candidate {
             hit: Hit {
                 row: window.row,
@@ -109,6 +101,43 @@ impl Query {
     }
 }
 
+// Vectorize across queries, never across coordinates. That keeps every
+// dot product in the same binary64 addition order as the scalar index.
+const LANES: usize = 8;
+
+fn score(tile: &[[f32; LANES]], lane: usize, group: &mut [Query], window: &Window<'_>, k: usize) {
+    // Cutoffs may split a tile at either end. Dispatch once per tile so
+    // the innermost loop always has a statically known length.
+    fn group_dot<const N: usize>(
+        tile: &[[f32; LANES]],
+        lane: usize,
+        window: &Window<'_>,
+    ) -> [f64; LANES] {
+        assert!(lane <= LANES - N);
+        let mut totals = [0.0; LANES];
+        for (&x, row) in window.vector.iter().zip(tile) {
+            for j in 0..N {
+                totals[j] += f64::from(x) * f64::from(row[lane + j]);
+            }
+        }
+        totals
+    }
+    let scores = match group.len() {
+        8 => group_dot::<8>(tile, lane, window),
+        7 => group_dot::<7>(tile, lane, window),
+        6 => group_dot::<6>(tile, lane, window),
+        5 => group_dot::<5>(tile, lane, window),
+        4 => group_dot::<4>(tile, lane, window),
+        3 => group_dot::<3>(tile, lane, window),
+        2 => group_dot::<2>(tile, lane, window),
+        1 => group_dot::<1>(tile, lane, window),
+        _ => unreachable!("nonempty query group within one tile"),
+    };
+    for (q, score) in group.iter_mut().zip(scores) {
+        q.include(window, k, score);
+    }
+}
+
 /// A single batch of queries. Memory grows with query data and returned
 /// hits, independently of the number of input blocks and archive size.
 #[derive(Debug)]
@@ -116,6 +145,7 @@ pub struct Scanner {
     dimension: usize,
     k: usize,
     queries: Vec<Query>,
+    matrix: Vec<[f32; LANES]>,
     processed: usize,
 }
 
@@ -136,20 +166,41 @@ impl Scanner {
                 cutoffs: cutoffs.len(),
             });
         }
+        let vectors: Vec<&[f32]> = queries.iter().map(AsRef::as_ref).collect();
         let mut work = Vec::with_capacity(queries.len());
-        for (original, (query, &cutoff)) in queries.iter().zip(cutoffs).enumerate() {
-            let vector = query.as_ref();
+        for (original, (&vector, &cutoff)) in vectors.iter().zip(cutoffs).enumerate() {
             validate(vector, dimension, None)?;
             work.push(Query {
                 original,
                 cutoff,
-                vector: vector.into(),
                 visible: 0,
                 best: BinaryHeap::new(),
             });
         }
         work.sort_unstable_by_key(|q| (q.cutoff, q.original));
+        let mut matrix = Vec::new();
+        if k != 0 {
+            let rows = work
+                .len()
+                .div_ceil(LANES)
+                .checked_mul(dimension)
+                .ok_or(RetrievalError::TooManyValues)?;
+            matrix
+                .try_reserve_exact(rows)
+                .map_err(|_| RetrievalError::TooManyValues)?;
+            // Each tile holds adjacent queries in cutoff order. A row holds
+            // one coordinate from each query. Unused lanes are never scored.
+            matrix.resize(rows, [0.0; LANES]);
+            for (group, tile) in work.chunks(LANES).zip(matrix.chunks_exact_mut(dimension)) {
+                for (lane, q) in group.iter().enumerate() {
+                    for (row, &value) in tile.iter_mut().zip(vectors[q.original]) {
+                        row[lane] = value;
+                    }
+                }
+            }
+        }
         Ok(Self {
+            matrix,
             dimension,
             k,
             queries: work,
@@ -179,8 +230,23 @@ impl Scanner {
             let start = self.queries.partition_point(|q| q.cutoff < window.first);
             let rest = &mut self.queries[start..];
             let len = rest.partition_point(|q| q.cutoff <= window.last);
-            for q in &mut rest[..len] {
-                q.include(window, self.k);
+            if self.k == 0 {
+                for q in &mut rest[..len] {
+                    q.visible += 1;
+                }
+                continue;
+            }
+            let mut active = &mut rest[..len];
+            let mut cursor = start;
+            while !active.is_empty() {
+                let lane = cursor % LANES;
+                let n = active.len().min(LANES - lane);
+                let offset = (cursor / LANES) * self.dimension;
+                let tile = &self.matrix[offset..offset + self.dimension];
+                let (group, remaining) = active.split_at_mut(n);
+                score(tile, lane, group, window, self.k);
+                active = remaining;
+                cursor += n;
             }
         }
         Ok(())
