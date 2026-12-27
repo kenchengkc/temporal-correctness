@@ -16,11 +16,13 @@
 //! ```
 mod build;
 mod history;
+mod retrieval;
 mod timeline;
 
 use std::fmt;
 
 pub use history::History;
+pub use retrieval::{Document, Hit, RetrievalError, RetrievalStats, VectorIndex};
 pub use timeline::Timeline;
 
 /// An input row. Values participate in duplicate validation only. Returned
