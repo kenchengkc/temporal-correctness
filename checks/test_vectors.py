@@ -3,12 +3,15 @@
 import os
 import struct
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from revision_index.disk import DiskIndex
+from revision_index.replay import Query, replay
 from revision_index.retrieval import Document, Hit, VectorIndex
 
 MIN, MAX = -(2**63), 2**63 - 1
@@ -230,3 +233,23 @@ def test_packed_buffers_in_both_byte_orders_and_strides() -> None:
         assert index.search(query, cutoff=1)[0].score == -7.25
     with pytest.raises(ValueError, match="dimensional"):
         VectorIndex([Document("doc", 1, 1, np.ones((2, 1)))], dimension=2)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_masked_coordinates_are_never_scored(tmp_path: Path, dtype: str) -> None:
+    masked = np.ma.array([1, 1000], mask=[False, True], dtype=dtype)
+    docs = [Document("a", 1, 0, masked)]
+    with pytest.raises(TypeError):
+        VectorIndex(docs, dimension=2)
+    with pytest.raises(TypeError):
+        DiskIndex.build(tmp_path / "invalid", docs, dimension=2)
+    assert not (tmp_path / "invalid").exists()
+
+    valid = [Document("d", 0, 0, np.ma.array([1, 2], mask=False, dtype=dtype))]
+    with DiskIndex.build(tmp_path / "valid", valid, dimension=2) as archive:
+        for engine in (archive, VectorIndex(valid, dimension=2)):
+            assert engine.search([1, 1], cutoff=0)[0].score == 3
+            with pytest.raises(TypeError):
+                engine.search(masked, cutoff=0)
+            with pytest.raises(TypeError):
+                replay(engine, [Query("q", 0, masked)])

@@ -40,7 +40,9 @@ def _coordinates(vector: Iterable[float]) -> bytes:
     # array inputs this also avoids constructing one Python object per scalar.
     if isinstance(vector, (str, bytes, bytearray)):
         raise TypeError("expected a vector of real numbers")
-    if not isinstance(vector, (list, tuple)):
+    # A masked array exports the underlying bytes, including hidden values.
+    # Iterate those arrays so a masked coordinate is rejected as non-numeric.
+    if not isinstance(vector, (list, tuple)) and not hasattr(vector, "mask"):
         try:
             view = memoryview(cast(Any, vector))
         except TypeError:
