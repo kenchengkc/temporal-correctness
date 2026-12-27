@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -220,3 +221,14 @@ def test_malformed_unicode_cannot_stand_in_for_unknown_id() -> None:
         replay(index, [Query("q", 0, [1], relevant=[malformed])])
     with pytest.raises(ValueError):
         replay(index, [Query("q", 0, [1])], observed={"q": [Reference(malformed, 1)]})
+
+
+def test_trace_duplicates_compare_the_document_and_revision_only() -> None:
+    @dataclass(frozen=True)
+    class Scored(Reference):
+        score: float
+
+    index = VectorIndex([Document("a", 1, 0, [1])], dimension=1)
+    trace = {"q": [Scored("a", 1, 1.0), Scored("a", 1, 0.9)]}
+    with pytest.raises(ValueError, match="duplicate observed"):
+        replay(index, [Query("q", 0, [1])], observed=trace, k=2)

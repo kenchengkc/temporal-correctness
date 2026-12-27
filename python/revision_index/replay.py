@@ -197,13 +197,16 @@ def _result(
             raise TypeError("expected a sequence of observed hits")
         if len(refs) > k:
             raise ValueError(f"more than k observed hits for {q.id!r}")
-        if any(not isinstance(ref, Reference) for ref in refs):
-            raise TypeError("expected observed Reference objects")
-        if len(set(refs)) != len(refs):
-            raise ValueError(f"duplicate observed revision for {q.id!r}")
+        seen: set[tuple[str, int]] = set()
         recorded = []
         for ref in refs:
+            if not isinstance(ref, Reference):
+                raise TypeError("expected observed Reference objects")
             _identity(ref.id, ref.revision)
+            pair = ref.id, ref.revision
+            if pair in seen:
+                raise ValueError(f"duplicate observed revision for {q.id!r}")
+            seen.add(pair)
             recorded.append(catalog.evidence(ref.id, ref.revision, t, None))
         result["observed"] = recorded
     return result
@@ -366,8 +369,8 @@ def summarize_results(rows: Iterable[Result]) -> dict[str, int]:
             if hits is None:
                 continue
             visible = [h for h in hits if h["status"] == "visible"]
-            totals[name + "_overlap"] += sum(
-                (h["id"], h["revision"]) in expected for h in visible
+            totals[name + "_overlap"] += len(
+                expected.intersection((h["id"], h["revision"]) for h in visible)
             )
             totals[name + "_target_hits"] += any(h["id"] in target for h in visible)
             if name == "observed":
