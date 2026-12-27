@@ -18,9 +18,11 @@ Documentation = "https://github.com/kenchengkc/temporal-correctness/blob/main/do
 [project.scripts]
 revision-audit = "revision_index.audit:main"
 revision-replay = "revision_index.replay_cli:main"
+revision-archive = "revision_index.archive_cli:main"
 
 [project.optional-dependencies]
 polars = ["polars>=1.32,<3"]
+parquet = ["numpy>=2", "pyarrow>=18"]
 test = ["numpy>=2", "pytest>=8", "hypothesis>=6", "duckdb>=1.3,<3", "polars>=1.32,<3"]
 bench = ["duckdb>=1.3,<3", "polars>=1.32,<3", "pyarrow>=18", "numpy>=2"]
 
@@ -41,6 +43,6 @@ line-length = 94
 select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
 
 [[tool.mypy.overrides]]
-module = ["faiss.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
+module = ["pyarrow.*", "faiss.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
 follow_imports = "skip"
 ignore_missing_imports = true

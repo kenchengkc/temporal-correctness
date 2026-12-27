@@ -1,6 +1,6 @@
 [package]
 name = "revision-index-python"
-version = "0.2.0"
+version = "0.3.0"
 description = "Python bindings for the Rust revision index"
 edition = "2024"
 license = "MIT"

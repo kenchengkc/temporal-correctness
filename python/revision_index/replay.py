@@ -12,7 +12,7 @@ from importlib.resources import files
 from itertools import islice
 from typing import NotRequired, TypedDict
 
-from .disk import DiskIndex
+from .disk import ArchiveError, DiskIndex
 from .retrieval import (
     MAX_TICK,
     Hit,
@@ -122,7 +122,8 @@ class _Catalog:
             status = "deleted"
         else:
             current = self.winner(key, t)
-            assert current is not None
+            if current is None:
+                raise ArchiveError(f"missing visibility window for {key!r}")
             if current.deleted:
                 status = "deleted"
             elif current.revision != revision:
@@ -168,7 +169,7 @@ def _result(
     latest = [catalog.evidence(h.id, h.revision, t, h.score) for h in now]
     exact = [catalog.evidence(h.id, h.revision, t, h.score) for h in then]
     if len(exact) != min(k, visible) or any(h["status"] != "visible" for h in exact):
-        raise RuntimeError(f"historical retrieval invariant failed on {q.id!r}")
+        raise ArchiveError(f"historical retrieval invariant failed on {q.id!r}")
     result = Result(
         id=q.id,
         text=q.text,
@@ -186,9 +187,10 @@ def _result(
         filtered=[h for h in latest if h["status"] == "visible"],
     )
     if observed is not None:
-        if q.id not in observed:
-            raise ValueError(f"missing observed results for {q.id!r}")
-        refs = observed[q.id]
+        try:
+            refs = observed[q.id]
+        except KeyError as exc:
+            raise ValueError(f"missing observed results for {q.id!r}") from exc
         if len(refs) > k:
             raise ValueError(f"more than k observed hits for {q.id!r}")
         if any(not isinstance(ref, Reference) for ref in refs):
@@ -289,11 +291,7 @@ def replay(
     Reports include IDs, optional query text and scores, never embedding vectors.
     """
     _integer(k, "k", 1, MAX_TICK)
-    if not isinstance(title, str) or not title:
-        raise ValueError("expected a nonempty title")
-    labels = dict(versions) if versions is not None else {}
-    if not all(isinstance(key, str) and isinstance(v, str) for key, v in labels.items()):
-        raise TypeError("version labels must map strings to strings")
+    labels = _labels(title, versions)
     results = list(iter_replay(index, queries, k=k, batch_size=batch_size, observed=observed))
     stats = index.stats
     return Report(
@@ -314,18 +312,33 @@ def summarize(report: Report) -> dict[str, int]:
     return summarize_results(report["queries"])
 
 
-def summarize_results(rows: Iterable[Result]) -> dict[str,int]:
+def summarize_results(rows: Iterable[Result]) -> dict[str, int]:
     """Accumulate the same counts from a stream, retaining one result at a time."""
-    totals = dict.fromkeys((
-        "queries", "eligible_queries", "latest_hits", "as_of_hits", "filtered_hits",
-        "latest_queries_with_invalid_hits", "as_of_target_hits", "filtered_target_hits",
-        "filtered_overlap", "latest_changed_rankings", "latest_id_overlap","latest_invalid",
-    ),0)
+    totals = dict.fromkeys(
+        (
+            "queries",
+            "eligible_queries",
+            "latest_hits",
+            "as_of_hits",
+            "filtered_hits",
+            "latest_queries_with_invalid_hits",
+            "as_of_target_hits",
+            "filtered_target_hits",
+            "filtered_overlap",
+            "latest_changed_rankings",
+            "latest_id_overlap",
+            "latest_invalid",
+        ),
+        0,
+    )
     for q in rows:
         if totals["queries"] == 0 and "observed" in q:
             totals.update(
-                observed_hits=0, observed_invalid=0, observed_unknown=0,
-                observed_overlap=0, observed_target_hits=0,
+                observed_hits=0,
+                observed_invalid=0,
+                observed_unknown=0,
+                observed_overlap=0,
+                observed_target_hits=0,
             )
         if ("observed" in q) != ("observed_hits" in totals):
             raise ValueError("inconsistent observed trace coverage")
@@ -370,3 +383,12 @@ def render_html(report: Report) -> str:
     if template.count("__REPORT_JSON__") != 1:
         raise RuntimeError("invalid report template")
     return template.replace("__REPORT_JSON__", escaped)
+
+
+def _labels(title: str, versions: Mapping[str, str] | None) -> dict[str, str]:
+    if not isinstance(title, str) or not title:
+        raise ValueError("expected a nonempty title")
+    labels = dict(versions) if versions is not None else {}
+    if not all(isinstance(key, str) and isinstance(v, str) for key, v in labels.items()):
+        raise TypeError("version labels must map strings to strings")
+    return labels

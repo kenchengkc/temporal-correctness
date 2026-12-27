@@ -4,58 +4,71 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterator
-from contextlib import ExitStack
+import os
+import sqlite3
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import ExitStack, closing
+from itertools import chain
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
 
-from .replay import Query, Reference, render_html, replay, summarize
+from ._jsonl import _object, _rows
+from .disk import DiskIndex
+from .replay import (
+    Query,
+    Reference,
+    Result,
+    _labels,
+    iter_replay,
+    render_html,
+    replay,
+    summarize,
+    summarize_results,
+)
 from .retrieval import Document, VectorIndex
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    data = dict(pairs)
-    if len(data) != len(pairs):
-        raise ValueError("duplicate JSON key")
-    return data
+class _Trace(Mapping[str, list[Reference]]):
+    """Temporary disk-backed lookup. A run need not be in query order."""
+
+    def __init__(self, db: sqlite3.Connection, path: Path):
+        self.db = db
+        db.execute("PRAGMA cache_size=-2048")
+        db.execute("CREATE TABLE run(key TEXT PRIMARY KEY,hits TEXT) WITHOUT ROWID")
+        self.size = 0
+        for row in _rows(path):
+            if row.keys() != {"id", "hits"} or not isinstance(row["hits"], list):
+                raise ValueError("run rows require id and hits array")
+            key = row["id"]
+            if not isinstance(key, str) or not key:
+                raise ValueError("expected a nonempty run query id")
+            try:
+                db.execute(
+                    "INSERT INTO run VALUES (?,?)",
+                    (key, json.dumps(row["hits"], allow_nan=False, separators=(",", ":"))),
+                )
+            except sqlite3.IntegrityError as e:
+                raise ValueError(f"duplicate run query id {key!r}") from e
+            self.size += 1
+
+    def __getitem__(self, key: str) -> list[Reference]:
+        row = self.db.execute("SELECT hits FROM run WHERE key=?", (key,)).fetchone()
+        if row is None:
+            raise KeyError(key)
+        return [Reference(**hit) for hit in json.loads(row[0])]
+
+    def __iter__(self) -> Iterator[str]:
+        return (key for (key,) in self.db.execute("SELECT key FROM run"))
+
+    def __len__(self) -> int:
+        return self.size
 
 
-def _object(line: str) -> dict[str, Any]:
-    data = json.loads(line, object_pairs_hook=_unique)
-    if not isinstance(data, dict):
-        raise ValueError("expected a JSON object")
-    return data
-
-
-def _rows(path: Path) -> Iterator[dict[str, Any]]:
-    with path.open(encoding="utf-8") as f:
-        for i, line in enumerate(f, 1):
-            if line.strip():
-                try:
-                    row = _object(line)
-                    if (
-                        "vector" in row
-                        and row["vector"] is not None
-                        and not isinstance(row["vector"], list)
-                    ):
-                        raise ValueError("expected a vector array or null")
-                except ValueError as e:
-                    raise ValueError(f"{path}:{i}: {e}") from e
-                yield row
-
-
-def _observations(path: Path) -> dict[str, list[Reference]]:
-    result: dict[str, list[Reference]] = {}
-    for row in _rows(path):
-        if row.keys() != {"id", "hits"} or not isinstance(row["hits"], list):
-            raise ValueError("run rows require id and hits array")
-        key = row["id"]
-        if not isinstance(key, str) or not key:
-            raise ValueError("expected a nonempty run query id")
-        if key in result:
-            raise ValueError(f"duplicate run query id {key!r}")
-        result[key] = [Reference(**hit) for hit in row["hits"]]
-    return result
+def _save_rows(path: Path, rows: Iterable[Result]) -> Iterator[Result]:
+    with path.open("x", encoding="utf-8") as f:
+        for row in rows:
+            print(json.dumps(row, allow_nan=False, separators=(",", ":")), file=f)
+            yield row
 
 
 def _write(outputs: list[tuple[Path, str]]) -> None:
@@ -75,7 +88,17 @@ def _write(outputs: list[tuple[Path, str]]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("documents", type=Path, help="versioned corpus JSONL")
+    parser.add_argument("documents", type=Path, help="versioned corpus JSONL or archive path")
+    parser.add_argument("--archive", action="store_true", help="read a revision-archive file")
+    parser.add_argument(
+        "--verify", action="store_true", help="fully verify --archive before querying"
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=128, help="questions per batch (128)"
+    )
+    parser.add_argument(
+        "--jsonl", type=Path, help="stream one result per line instead of a full report"
+    )
     parser.add_argument("queries", type=Path, help="historical queries JSONL")
     parser.add_argument(
         "--run", type=Path, help="check an observed run, fail on invalid hits"
@@ -95,40 +118,77 @@ def main() -> int:
     if args.min_recall is not None:
         if not args.run or not 0 <= args.min_recall <= 1:
             parser.error("--min-recall requires --run and a value in [0, 1]")
+    if args.verify and not args.archive:
+        parser.error("--verify requires --archive")
+    if args.jsonl and (args.html or args.out):
+        parser.error("choose --jsonl or full report outputs")
+    if args.k < 1 or args.batch_size < 1:
+        parser.error("k and batch size must be positive")
     try:
-        paths = [p for p in (args.html, args.out) if p]
+        paths = [p for p in (args.html, args.out, args.jsonl) if p]
         if len(set(paths)) != len(paths):
             raise ValueError("output paths must differ")
         for path in paths:
             if path.is_symlink() or path.exists() or not path.parent.is_dir():
                 raise ValueError(f"expected a new file in an existing directory: {path}")
-        queries = [Query(**row) for row in _rows(args.queries)]
-        if not queries:
-            raise ValueError("empty query file")
-        first = list(queries[0].vector)
-        index = VectorIndex(
-            (Document(**row) for row in _rows(args.documents)), dimension=len(first)
-        )
-        report = replay(
-            index,
-            queries,
-            k=args.k,
-            title=args.title,
-            unix_seconds=args.unix_seconds,
-            versions=_object(args.versions.read_text("utf-8")) if args.versions else None,
-            observed=_observations(args.run) if args.run else None,
-        )
-        totals = summarize(report)
-        required = totals["as_of_hits"]
-        if args.min_recall is not None and not required:
-            raise ValueError("recall undefined with no expected hits")
-        outputs = []
-        if args.html:
-            outputs.append((args.html, render_html(report)))
-        if args.out:
-            raw = json.dumps(report, allow_nan=False, separators=(",", ":"))
-            outputs.append((args.out, raw + "\n"))
-        _write(outputs)
+        with ExitStack() as resources:
+            it = (Query(**row) for row in _rows(args.queries))
+            first = next(it, None)
+            if first is None:
+                raise ValueError("empty query file")
+            queries = chain([first], it)
+            index: DiskIndex | VectorIndex
+            if args.archive:
+                index = resources.enter_context(DiskIndex(args.documents))
+                if args.verify:
+                    index.verify()
+            else:
+                index = VectorIndex(
+                    (Document(**row) for row in _rows(args.documents)),
+                    dimension=len(list(first.vector)),
+                )
+            trace = None
+            if args.run:
+                db = resources.enter_context(closing(sqlite3.connect("")))
+                trace = _Trace(db, args.run)
+            labels = _object(args.versions.read_text("utf-8")) if args.versions else None
+            _labels(args.title, labels)
+            outputs = []
+            if args.html or args.out:
+                report = replay(
+                    index,
+                    queries,
+                    k=args.k,
+                    title=args.title,
+                    observed=trace,
+                    versions=labels,
+                    unix_seconds=args.unix_seconds,
+                    batch_size=args.batch_size,
+                )
+                totals = summarize(report)
+                if args.html:
+                    outputs.append((args.html, render_html(report)))
+                if args.out:
+                    raw = json.dumps(report, allow_nan=False, separators=(",", ":"))
+                    outputs.append((args.out, raw + "\n"))
+            else:
+                results = iter_replay(
+                    index, queries, k=args.k, observed=trace, batch_size=args.batch_size
+                )
+                if args.jsonl:
+                    tmp = resources.enter_context(
+                        TemporaryDirectory(dir=args.jsonl.parent, prefix=".revision-report-")
+                    )
+                    stage = Path(tmp) / "rows"
+                    results = _save_rows(stage, results)
+                totals = summarize_results(results)
+            required = totals["as_of_hits"]
+            if args.min_recall is not None and not required:
+                raise ValueError("recall undefined with no expected hits")
+            if args.jsonl:
+                os.link(stage, args.jsonl)
+            else:
+                _write(outputs)
         print(json.dumps(totals, sort_keys=True))
         if totals.get("observed_invalid"):
             return 1
@@ -138,7 +198,14 @@ def main() -> int:
         ):
             return 1
         return 0
-    except (OSError, ValueError, TypeError, OverflowError, RecursionError) as e:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        OverflowError,
+        RecursionError,
+        sqlite3.Error,
+    ) as e:
         parser.error(str(e))
 
 
