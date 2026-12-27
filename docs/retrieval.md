@@ -111,13 +111,15 @@ reports as sensitive when IDs or labels contain private information.
 | Exit | Meaning |
 | --- | --- |
 | 0 | Replay succeeded and all requested gates passed |
-| 1 | A recorded hit was invalid or exact-set recall fell below `--min-recall` |
-| 2 | Input, options or output paths were invalid |
+| 1 | A recorded hit was invalid, or exact-set recall fell below `--min-recall` or `--min-bucket-recall` |
+| 2 | Input, options or output paths were invalid, or a requested recall gate had no expected hits |
 
 Running without `--run` is descriptive. With `--run`, invalid hits always
 fail, including unverifiable hits. To catch a retriever that returns too
 little evidence, also set `--min-recall` in [0, 1]. It requires a positive
-total number of expected hits. For approximate indexes, calibrate the
+total number of expected hits. Both gates compare the exact fraction of
+recovered hits against the decimal threshold supplied on the command
+line, inclusive of equality. For approximate indexes, calibrate the
 threshold on clean data with the same scoring function. A trace with
 perfect set recall can still rank those hits in a different order.
 

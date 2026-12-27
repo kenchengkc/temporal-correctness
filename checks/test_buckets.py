@@ -223,3 +223,28 @@ def test_no_clobber_or_partial_publication_on_late_failure(tmp_path: Path) -> No
     assert original
     _run(2, DOCS, QS, *args)
     assert target.read_bytes() == original
+
+
+def test_recall_gates_respect_the_exact_typed_decimal(tmp_path: Path) -> None:
+    docs, qs, run = (tmp_path / name for name in ("docs", "qs", "run"))
+    _write(docs, [asdict(Document("a", 1, 0, [1]))])
+    _write(qs, [asdict(Query(str(i), 0, [1])) for i in range(3)])
+    _write(
+        run,
+        [{"id": str(i), "hits": [asdict(Reference("a", 1))] if i else []} for i in range(3)],
+    )
+    args = (docs, qs, "--run", run)
+    # Both cutoffs round to the same binary64 value as 2/3.
+    for flag in ("--min-recall", "--min-bucket-recall"):
+        for k, (value, exit_code) in enumerate(
+            [
+                ("0.666666666666666666666666666666666666", 0),
+                ("0.666666666666666666666666666666666667", 1),
+                ("1.0000000000000001", 2),
+                ("-1e-999", 2),
+                ("1e-999999999", 0),
+            ]
+        ):
+            out = tmp_path / f"bucket{flag}{k}"
+            _run(exit_code, *args, "--by-time", out, f"{flag}={value}")
+            assert out.exists() == (exit_code != 2)

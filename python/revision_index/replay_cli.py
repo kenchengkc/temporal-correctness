@@ -9,6 +9,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, closing
+from decimal import ROUND_FLOOR, Context, Decimal, InvalidOperation
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -73,8 +74,25 @@ def _save_rows(path: Path, rows: Iterable[Result]) -> Iterator[Result]:
             yield row
 
 
+def _threshold(text: str) -> Decimal:
+    try:
+        value = Decimal(text)
+    except InvalidOperation as exc:
+        raise argparse.ArgumentTypeError("expected a decimal recall threshold") from exc
+    if not value.is_finite() or not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError("recall threshold must be in [0, 1]")
+    return value
+
+
+def _below(hits: int, expected: int, minimum: Decimal) -> bool:
+    # The threshold is exactly representable at its own precision. Rounding
+    # a ratio down to that precision cannot move it across the threshold.
+    context = Context(prec=len(minimum.as_tuple().digits), rounding=ROUND_FLOOR)
+    return context.divide(hits, expected) < minimum
+
+
 def _save_buckets(
-    path: Path, rows: Iterable[Result], width: int, minimum: float | None
+    path: Path, rows: Iterable[Result], width: int, minimum: Decimal | None
 ) -> tuple[dict[str, int], bool]:
     totals: Counter[str] = Counter()
     failed = False
@@ -87,7 +105,7 @@ def _save_buckets(
                     raise ValueError(
                         f"recall undefined in bucket starting at {bucket['first']}"
                     )
-                if counts["observed_overlap"] / counts["as_of_hits"] < minimum:
+                if _below(counts["observed_overlap"], counts["as_of_hits"], minimum):
                     failed = True
             print(json.dumps(bucket, sort_keys=True, separators=(",", ":")), file=f)
     return dict(totals), failed
@@ -134,7 +152,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--min-bucket-recall",
-        type=float,
+        type=_threshold,
         help="require this exact-set recall in every occupied bucket",
     )
     parser.add_argument("queries", type=Path, help="historical queries in JSONL or Parquet")
@@ -142,7 +160,9 @@ def main() -> int:
         "--run", type=Path, help="check an observed run, fail on invalid hits"
     )
     parser.add_argument(
-        "--min-recall", type=float, help="minimum micro recall of exact as-of hits for --run"
+        "--min-recall",
+        type=_threshold,
+        help="minimum micro recall of exact as-of hits for --run",
     )
     parser.add_argument("-k", "--k", type=int, default=5, help="maximum hits per query")
     parser.add_argument("--title", default="Historical retrieval")
@@ -153,9 +173,8 @@ def main() -> int:
     parser.add_argument("--html", type=Path, help="write a new offline report")
     parser.add_argument("--out", type=Path, help="write a new JSON report")
     args = parser.parse_args()
-    if args.min_recall is not None:
-        if not args.run or not 0 <= args.min_recall <= 1:
-            parser.error("--min-recall requires --run and a value in [0, 1]")
+    if args.min_recall is not None and not args.run:
+        parser.error("--min-recall requires --run")
     if args.verify and not args.archive:
         parser.error("--verify requires --archive")
     outputs_requested = (args.jsonl, args.by_time, args.html or args.out)
@@ -163,10 +182,8 @@ def main() -> int:
         parser.error("choose --jsonl, --by-time or full report outputs")
     if args.bucket_ticks is not None and (not args.by_time or args.bucket_ticks < 1):
         parser.error("--bucket-ticks requires --by-time and a positive width")
-    if args.min_bucket_recall is not None and (
-        not args.by_time or not args.run or not 0 <= args.min_bucket_recall <= 1
-    ):
-        parser.error("--min-bucket-recall requires --by-time, --run and a value in [0, 1]")
+    if args.min_bucket_recall is not None and (not args.by_time or not args.run):
+        parser.error("--min-bucket-recall requires --by-time and --run")
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
     try:
@@ -255,9 +272,8 @@ def main() -> int:
         print(json.dumps(totals, sort_keys=True))
         if failed_bucket or totals.get("observed_invalid"):
             return 1
-        if (
-            args.min_recall is not None
-            and totals["observed_overlap"] / required < args.min_recall
+        if args.min_recall is not None and _below(
+            totals["observed_overlap"], required, args.min_recall
         ):
             return 1
         return 0
