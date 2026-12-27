@@ -4,6 +4,8 @@ build-backend = "maturin"
 
 [project]
 name = "revision-index"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dynamic = ["version"]
 description = "Revision-aware historical joins with independent event and availability clocks"

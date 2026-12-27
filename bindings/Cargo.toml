@@ -3,6 +3,7 @@ name = "revision-index-python"
 version = "0.1.0"
 description = "Python bindings for the Rust revision index"
 edition = "2024"
+license = "MIT"
 rust-version = "1.89"
 publish = false
 
