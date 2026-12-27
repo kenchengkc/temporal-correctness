@@ -5,6 +5,37 @@ required to build and query the same revision history in memory and on
 disk. An independent NumPy scan checks the ordered top ten at every
 cutoff, including the original row position and score of each result.
 
+## When the vectors exceed physical memory
+
+[Full run](oversize.jsonl) at
+[8ac8678](https://github.com/kenchengkc/temporal-correctness/commit/8ac8678d65a6cf2832e508d23baac31237ea4767).
+The VM reported 9.73 GiB of physical RAM. The input included 11.08 GiB
+of 384-dimensional embeddings over 8,388,608 revisions of 2,097,152 IDs.
+The finished SQLite file occupied 12.12 GiB. Each process had a hard
+256 MiB address-space limit. The driver generated rows in batches.
+No process loaded a full input matrix.
+
+| Phase | Elapsed | Peak process RSS |
+| --- | ---: | ---: |
+| Build including generation | 218.43 s | 65.2 MiB |
+| First 64-question search | 49.41 s | 43.2 MiB |
+| Next three 64-question searches | 41.18, 40.03, 39.71 s | Same process |
+| Verify integrity, fingerprint and windows | 494.92 s | 44.6 MiB |
+
+All 630 returned hits matched the independent reference. The first
+question preceded every release and correctly returned nothing. The
+second used an all-zero query, forcing all 1,935,833 live IDs to tie.
+The oracle also matched the 1,930,144 live IDs at the middle cutoff.
+The search worker opened the archive in 0.75 ms. Opening reads the
+manifest. Full verification ran separately in a fresh process and
+reconstructed 7,124,981 live windows plus deletion intervals. It was
+the most expensive engine operation on this machine.
+
+Use these numbers as an offline batch measurement. Search time is for
+an entire 64-question sweep. Linux can use free
+memory outside the process for filesystem caching. The VM also ran
+other correctness checks during the experiment.
+
 ## CPU measurements
 
 [Raw samples and checksums](disk-results.jsonl) from
@@ -77,7 +108,7 @@ reference scan and for repeated full reads of the archive.
 (
   ulimit -v 262144
   python -m benchmarks.disk oversize --batches 64 --repeats 3 \
-    --limit 256 --directory .. > oversize.jsonl
+    --verify --limit 256 --directory .. > oversize.jsonl
 )
 ```
 

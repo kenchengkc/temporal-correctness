@@ -38,6 +38,28 @@ VECTOR_CASES=20000 python -m pytest -q checks/test_vectors.py \
   --hypothesis-seed 20261228 --hypothesis-show-statistics
 ```
 
+## Archive verification
+
+At [8ac8678](https://github.com/kenchengkc/temporal-correctness/commit/8ac8678d65a6cf2832e508d23baac31237ea4767)
+the [randomized archive test](../checks/test_disk_oracle.py) built, closed
+and reopened 100,000 databases. Each case probed 11 cutoffs against a
+direct Python search. The inputs include signed tick extremes, unsigned
+revision extremes, NUL bytes in IDs, combining characters, ties, unknown
+availability and deletions. The comparison checks counts, ordering, row
+provenance and scores after narrowing each coordinate to binary32.
+
+```sh
+DISK_SEED=20261227 DISK_CASES=100000 python -m pytest -q checks/test_disk_oracle.py
+```
+
+The [Parquet tests](../checks/test_parquet_stream.py) cover nullable vectors
+and mixed batch boundaries. The [archive and trace tests](../checks/test_archive_cli.py)
+include late failures, damaged archives and output publication. The
+[time bucket checks](../checks/test_buckets.py) cover interleaved buckets
+that spill to disk, signed bounds and undefined recall. See the
+[large archive](../benchmarks/disk.md) and [million-query replay](../benchmarks/trace.md)
+for separate end-to-end tests.
+
 ## Feature joins on December 27, 2026
 
 [Source revision f5b0b32](https://github.com/kenchengkc/temporal-correctness/commit/f5b0b32c808ad3fba65bcf3d0856e8e407aca713)

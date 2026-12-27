@@ -69,6 +69,17 @@ to check an existing system in CI.
 
 ## Replay a large corpus
 
+We tested two different limits on a shared Linux CPU machine.
+
+| Workload | Checked result | Peak process memory |
+| --- | --- | ---: |
+| [8,388,608 revisions](benchmarks/disk.md) with 11.08 GiB of embeddings on a 9.73 GiB host | All 630 top-ten hits across 64 queries matched a separate NumPy scan, including original rows and exact scores | 65.2 MiB build, 43.2 MiB search |
+| [1,000,000 questions](benchmarks/trace.md) with a reverse-ordered trace over a small corpus | All 1,000,000 output rows and 17 summary counters matched an analytic reference | 24.7 MiB replay |
+
+These measure process RSS. Disk space and OS file caching are separate.
+The large archive took 218 s to build and a median of 40 s per repeated
+batch of 64 questions. The intended use is offline evaluation.
+
 Build a reusable archive from unsorted revisions and stream one audit
 result per line. The archive and query batches can have very different
 sizes. This example uses the fixture from above.
