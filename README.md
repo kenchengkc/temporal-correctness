@@ -148,6 +148,16 @@ the tree took 750 ms. With short histories the advantage shrank or reversed.
 | Query separate event and knowledge times | [Persistent segment tree](docs/design.md) |
 | Inspect test coverage and reproduce long runs | [Verification](docs/verification.md) |
 
+## How we checked the implementation
+
+Two versions of the scanner and archive builder each replayed
+[all 134,217,728 histories in a nine-slot model](docs/verification.md#exhaustive-archive-model).
+A Python reference independently reconstructed every ranked list. Both
+implementations agreed on all 722,686,464 returned hits. The model
+covers three release ticks, tombstones, ties and unknown availability.
+Separate checks exercise floating-point limits and
+[archive compatibility across four Python versions](docs/verification.md#reading-archives-across-python-versions).
+
 ## Development
 
 ```sh

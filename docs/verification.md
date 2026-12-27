@@ -61,6 +61,96 @@ that spill to disk, signed bounds and undefined recall. See the
 [large archive](../benchmarks/disk.md) and [million-query replay](../benchmarks/trace.md)
 for separate end-to-end tests.
 
+### Exhaustive archive model
+
+The [enumerator](../checks/exhaustive_disk.py) gives each revision slot
+eight possible states. A slot is absent, has an unknown release, or is
+live or deleted at one of three ticks (−1, 0, 1). It enumerates every
+ordered sequence of these states. One document ID encodes one history.
+Slots span the signed SQLite integer boundary in unsigned revision space.
+The source order interleaves IDs and revisions.
+
+For every archive, close and reopen the file, then run 12 vector probes
+at five distinct cutoffs. Ask for enough hits to return the entire live
+set. The Python oracle rebuilds the highest known revision per ID for
+each cutoff, removes winning deletions, scores and sorts all remaining
+rows. It checks every position, ID, revision, availability, score and
+visible count. The inputs are small dyadic fractions so all products and
+sums are exactly representable. This test focuses on visibility, ordering
+and identity. The randomized checks cover a wider range of coordinates.
+
+| Measurement | [Nine slots](../benchmarks/disk-exhaustive.jsonl) | [Eight slots](../benchmarks/disk-staged.jsonl) |
+| --- | ---: | ---: |
+| Histories | 134,217,728 | 16,777,216 |
+| Input revision rows | 1,056,964,608 | 117,440,512 |
+| IDs per archive | 2,048 | 16,384 |
+| Independent archive builds | 65,536 | 1,024 |
+| Ranked lists checked | 786,432 | 12,288 |
+| ID–probe comparisons | 1,610,612,736 | 201,326,592 |
+| Returned hits checked | 722,686,464 | 89,656,320 |
+
+Each column counts a bounded model once. The two models share many
+cases. The raw field `id_cutoff_pairs` counts probe occurrences, with
+several vectors at the same cutoff. There are 671,088,640 distinct
+(ID, cutoff) pairs for nine slots and 83,886,080 for eight.
+
+The nine-slot run uses small archives that take the direct insertion
+path. We ran this model on both
+[the first archive implementation](https://github.com/kenchengkc/temporal-correctness/commit/e899d939ef1bd62cba33446f4b4c14851ba514e4)
+and [the optimized implementation](https://github.com/kenchengkc/temporal-correctness/commit/783eb1808d95dbdf46dbac5824b761fb9b9dab4a).
+Every shard produced identical input and result digests across the
+two runs. The eight-slot run used the optimized implementation with
+larger groups. Every archive contained at least 69,632 rows, above
+the 65,536-row cutoff for staging and sorting window metadata before
+insertion. This exercises the other builder path.
+
+#### Check the counts independently
+
+At a given cutoff, let m be the number of released ticks among the
+three possible release times. A slot has 8 − 2m states with no known,
+released candidate. For s slots, exactly (8 − 2m)ˢ histories have no
+winner. In all remaining histories, swapping the winning state between
+live and deleted pairs each live history with a deleted one. The exact
+number of returned hits over all IDs for this probe is therefore
+(8ˢ − (8 − 2m)ˢ) / 2. Similarly, the number of input rows over all
+histories is 7s × 8ˢ⁻¹.
+
+An [offline test](../checks/test_disk_evidence.py) applies this counting
+argument within each shard. It fixes the high octal digits, then counts
+all completions of the six low slots. It also checks continuity and the
+group and probe counts. The test runs in ordinary CI without regenerating
+the large archives. It cannot verify a digest without a full replay.
+
+#### Rerun selected shards or both models
+
+Use a release wheel built from the checkout. Each line in a results
+file describes a half-open interval of 1,048,576 consecutive histories.
+One shard can be reproduced by copying its `slots`, `group`, `start`
+and `end` values. The command below checks the first nine-slot shard.
+
+```sh
+python -m checks.exhaustive_disk --slots 9 --group 2048 \
+  --start 0 --end 1048576 > first.json
+head -n 1 benchmarks/disk-exhaustive.jsonl | cmp - first.json
+```
+
+For both complete runs, use Bash from the repository root. Budget
+several CPU hours. Independent shards may run in parallel. Concatenate
+their results in increasing order of `start`.
+
+```bash
+set -eu
+out=$(mktemp -d)
+for spec in '9 2048 disk-exhaustive' '8 16384 disk-staged'; do
+  read -r slots size name <<< "$spec"
+  for ((i=0; i<8**slots; i+=1048576)); do
+    python -m checks.exhaustive_disk --slots "$slots" --group "$size" \
+      --start "$i" --end "$((i + 1048576))"
+  done > "$out/$name.jsonl"
+  cmp "$out/$name.jsonl" "benchmarks/$name.jsonl"
+done
+```
+
 ### Reading archives across Python versions
 
 One release wheel built at
