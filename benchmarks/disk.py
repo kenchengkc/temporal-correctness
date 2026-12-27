@@ -223,7 +223,17 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
             start = time.perf_counter_ns()
             with DiskIndex.build(args.path, _documents(shape), dimension=WIDTH) as archive:
                 stats = archive.stats
-            result = dict(build_ms=_ms(start), bytes=args.path.stat().st_size, stats=stats)
+            result = dict(
+                build_ms=_ms(start),
+                bytes=args.path.stat().st_size,
+                stats=stats,
+                fingerprint=archive.fingerprint,
+            )
+        elif phase == "verify":
+            start = time.perf_counter_ns()
+            with DiskIndex(args.path) as reader:
+                reader.verify()
+                result = dict(verify_ms=_ms(start), fingerprint=reader.fingerprint)
         else:
             batch = args.batches[0]
             start = time.perf_counter_ns()
@@ -273,7 +283,12 @@ def main() -> None:
     p.add_argument("--directory", type=Path, default=Path.cwd())
     p.add_argument("--memory-only", action="store_true")
     p.add_argument(
-        "--worker", choices=["oracle", "memory", "build", "search"], help=argparse.SUPPRESS
+        "--verify", action="store_true", help="measure full archive verification after search"
+    )
+    p.add_argument(
+        "--worker",
+        choices=["oracle", "memory", "build", "search", "verify"],
+        help=argparse.SUPPRESS,
     )
     p.add_argument("--path", type=Path, help=argparse.SUPPRESS)
     args = p.parse_args()
@@ -283,8 +298,8 @@ def main() -> None:
         p.error("benchmark requires Linux or macOS, memory limits require Linux")
     if (args.memory_only or args.worker == "memory") and DISK_ONLY.intersection(args.shapes):
         p.error("archive and oversize are reserved for disk runs")
-    if args.memory_only and args.limit:
-        p.error("--limit applies only to disk workers")
+    if args.memory_only and (args.limit or args.verify):
+        p.error("--limit and --verify apply only to disk workers")
     if args.worker:
         print(json.dumps(_worker(args)))
         return
@@ -304,7 +319,7 @@ def main() -> None:
             "--batches",
             str(batch),
         ]
-        if phase in ("build", "search"):
+        if phase in ("build", "search", "verify"):
             cmd += ["--limit", str(args.limit)]
         env = dict(
             os.environ,
@@ -364,6 +379,11 @@ def main() -> None:
             if not args.memory_only:
                 result["build"] = run("build")
                 result["search"] = [run("search", batch) for batch in args.batches]
+                if args.verify:
+                    verified = run("verify")
+                    if result["build"]["fingerprint"] != verified["fingerprint"]:
+                        raise RuntimeError("archive fingerprint changed between workers")
+                    result["verify"] = verified
             print(json.dumps(result), flush=True)
 
 
