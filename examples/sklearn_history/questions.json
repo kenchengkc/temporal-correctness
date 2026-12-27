@@ -1,0 +1,152 @@
+[
+  {
+    "id": "rolling-validation",
+    "text": "How can I cross-validate a time series by expanding the training window and testing on later observations?",
+    "relevant": ["sklearn.model_selection.TimeSeriesSplit"]
+  },
+  {
+    "id": "user-folds",
+    "text": "I have several sessions per user. Which K-fold splitter holds out each user exactly once so they never appear on both sides of a split?",
+    "relevant": ["sklearn.model_selection.GroupKFold"]
+  },
+  {
+    "id": "balanced-groups",
+    "text": "Which cross-validator tries to preserve class frequencies across folds while keeping groups disjoint?",
+    "relevant": ["sklearn.model_selection.StratifiedGroupKFold"]
+  },
+  {
+    "id": "aligned-holdout",
+    "text": "How can I randomly split several aligned arrays into training and test subsets in one call?",
+    "relevant": ["sklearn.model_selection.train_test_split"]
+  },
+  {
+    "id": "pipeline",
+    "text": "How do I chain several preprocessing steps and a final estimator so each training fold learns its own preprocessing?",
+    "relevant": ["sklearn.pipeline.Pipeline"]
+  },
+  {
+    "id": "mixed-columns",
+    "text": "How can I apply different transformers to numeric and categorical columns of one DataFrame and concatenate their outputs?",
+    "relevant": ["sklearn.compose.ColumnTransformer"]
+  },
+  {
+    "id": "robust-scaling",
+    "text": "Which scaler uses the median and interquartile range to reduce the effect of outliers?",
+    "relevant": ["sklearn.preprocessing.RobustScaler"]
+  },
+  {
+    "id": "missing-values",
+    "text": "How can I replace missing values in each column with its training median or most frequent value?",
+    "relevant": ["sklearn.impute.SimpleImputer"]
+  },
+  {
+    "id": "target-encoding",
+    "text": "I have a high-cardinality categorical feature. Which encoder uses a smoothed target mean for each category?",
+    "relevant": ["sklearn.preprocessing.TargetEncoder"]
+  },
+  {
+    "id": "density-clusters",
+    "text": "Which hierarchical density-based clustering estimator can find clusters with different densities and label noise points?",
+    "relevant": ["sklearn.cluster.HDBSCAN"]
+  },
+  {
+    "id": "centroid-starts",
+    "text": "Where does the standard batch K-means estimator specify how many different centroid initializations to try?",
+    "relevant": ["sklearn.cluster.KMeans"]
+  },
+  {
+    "id": "forest",
+    "text": "Which random forest classifier fits decision trees on resampled observations and averages their predictions?",
+    "relevant": ["sklearn.ensemble.RandomForestClassifier"]
+  },
+  {
+    "id": "isolate-anomalies",
+    "text": "Which anomaly detector scores observations by how quickly random tree splits isolate them?",
+    "relevant": ["sklearn.ensemble.IsolationForest"]
+  },
+  {
+    "id": "local-anomalies",
+    "text": "How can I detect outliers by comparing the local density around each point with the density around its nearest neighbors?",
+    "relevant": ["sklearn.neighbors.LocalOutlierFactor"]
+  },
+  {
+    "id": "linear-penalties",
+    "text": "Which least-squares regression estimator lets me mix L1 and L2 penalties at a fixed regularization strength?",
+    "relevant": ["sklearn.linear_model.ElasticNet"]
+  },
+  {
+    "id": "shuffle-importance",
+    "text": "How can I measure a fitted model's reliance on each feature by shuffling one feature at a time and rescoring?",
+    "relevant": ["sklearn.inspection.permutation_importance"]
+  },
+  {
+    "id": "average-precision",
+    "text": "Which score summarizes a precision-recall curve by weighting precision by the gain in recall?",
+    "relevant": ["sklearn.metrics.average_precision_score"]
+  },
+  {
+    "id": "likelihood-ratios",
+    "text": "How can I compute both positive and negative likelihood ratios from binary class predictions?",
+    "relevant": ["sklearn.metrics.class_likelihood_ratios"]
+  },
+  {
+    "id": "residual-plot",
+    "text": "Which regression display plots residuals against predicted values?",
+    "relevant": ["sklearn.metrics.PredictionErrorDisplay"]
+  },
+  {
+    "id": "training-size",
+    "text": "Which learning curve display plots training and validation scores against the size of the training set?",
+    "relevant": ["sklearn.model_selection.LearningCurveDisplay"]
+  },
+  {
+    "id": "direct-rmse",
+    "text": "Is there a dedicated root mean squared error function for regression that returns RMSE directly?",
+    "relevant": ["sklearn.metrics.root_mean_squared_error"]
+  },
+  {
+    "id": "direct-rmsle",
+    "text": "Which dedicated function computes the root mean squared logarithmic error for nonnegative regression targets?",
+    "relevant": ["sklearn.metrics.root_mean_squared_log_error"]
+  },
+  {
+    "id": "explained-log-loss",
+    "text": "How can I score classifier probabilities by the fraction of log loss explained relative to a constant predictor?",
+    "relevant": ["sklearn.metrics.d2_log_loss_score"]
+  },
+  {
+    "id": "manual-threshold",
+    "text": "Which classifier wrapper lets me manually specify the decision threshold for binary predictions?",
+    "relevant": ["sklearn.model_selection.FixedThresholdClassifier"]
+  },
+  {
+    "id": "tune-threshold",
+    "text": "How can I use cross-validation to tune a binary classifier's decision threshold for a custom scoring metric?",
+    "relevant": ["sklearn.model_selection.TunedThresholdClassifierCV"]
+  },
+  {
+    "id": "freeze-model",
+    "text": "How can I wrap a fitted estimator so that calling fit in a pipeline leaves its learned parameters unchanged?",
+    "relevant": ["sklearn.frozen.FrozenEstimator"]
+  },
+  {
+    "id": "estimator-tags",
+    "text": "Which public utility retrieves the capability tags of a third-party estimator?",
+    "relevant": ["sklearn.utils.get_tags"]
+  },
+  {
+    "id": "legacy-roc",
+    "text": "Which deprecated plotting function took a fitted classifier and test data to draw its ROC curve?",
+    "relevant": ["sklearn.metrics.plot_roc_curve"]
+  },
+  {
+    "id": "legacy-confusion",
+    "text": "Where is the deprecated function for plotting a confusion matrix directly from a fitted classifier and a test set?",
+    "relevant": ["sklearn.metrics.plot_confusion_matrix"]
+  },
+  {
+    "id": "legacy-effects",
+    "text": "What was the old plotting function for partial dependence and individual conditional expectation curves before the display class?",
+    "relevant": ["sklearn.inspection.plot_partial_dependence"]
+  }
+]

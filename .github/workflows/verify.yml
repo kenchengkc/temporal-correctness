@@ -51,9 +51,12 @@ jobs:
         run: |
           python -c 'from revision_index import History; from revision_index.polars import FrameIndex; assert History([], unit="s").lookup("A", 0) is None'
           revision-audit --help
+          revision-replay --help
       - name: Verify joins, historical releases and benchmarks
         run: |
           python -m pytest -q
+          revision-replay examples/retrieval/documents.jsonl examples/retrieval/queries.jsonl \
+            -k 2 --run examples/retrieval/run.jsonl --min-recall 1 --html "${{ runner.temp }}/report.html"
           python -m examples.vintages --all-orders
           python -m examples.vintages.snapshot --check
           python -m benchmarks.compare smoke --repeats 1
@@ -61,6 +64,6 @@ jobs:
         if: matrix.python == '3.14'
         run: |
           python -m pip install ruff mypy
-          ruff check python checks benchmarks examples/vintages
-          ruff format --check python checks benchmarks examples/vintages
-          python -m mypy --strict python checks benchmarks examples/vintages
+          ruff check python checks benchmarks examples
+          ruff format --check python checks benchmarks examples
+          python -m mypy --strict python checks benchmarks examples
