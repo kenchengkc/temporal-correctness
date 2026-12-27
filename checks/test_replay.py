@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -199,3 +200,14 @@ def test_cli_reject_duplicate_json_keys_and_empty_expected_recall(tmp_path: Path
     run.write_text('{"id":"q","hits":[]}')
     assert _run(docs, qs, "--run", run).returncode == 0
     assert _run(docs, qs, "--run", run, "--min-recall", "1").returncode == 2
+
+
+def test_missing_run_entry_must_not_call_a_default_factory() -> None:
+    observed: defaultdict[str, list[Reference]] = defaultdict(list)
+    queries = [Query("q", 0, [0])]
+    index = VectorIndex([], dimension=1)
+    with pytest.raises(ValueError, match="missing observed"):
+        replay(index, queries, observed=observed)
+    assert not observed
+    observed["q"] = []
+    assert replay(index, queries, observed=observed)["queries"][0]["observed"] == []

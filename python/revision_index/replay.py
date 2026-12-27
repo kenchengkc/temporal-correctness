@@ -187,10 +187,12 @@ def _result(
         filtered=[h for h in latest if h["status"] == "visible"],
     )
     if observed is not None:
-        try:
-            refs = observed[q.id]
-        except KeyError as exc:
-            raise ValueError(f"missing observed results for {q.id!r}") from exc
+        # A defaultdict must not turn a missing query into a valid empty run.
+        refs = observed.get(q.id)
+        if refs is None:
+            raise ValueError(f"missing observed results for {q.id!r}")
+        if isinstance(refs, (str, bytes)) or not isinstance(refs, Sequence):
+            raise TypeError("expected a sequence of observed hits")
         if len(refs) > k:
             raise ValueError(f"more than k observed hits for {q.id!r}")
         if any(not isinstance(ref, Reference) for ref in refs):
