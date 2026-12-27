@@ -22,6 +22,13 @@ expected hits, 600,000 were recovered. The benchmark exited 0 after
 checking those results. It used the in-memory index on a deliberately
 small 1,536-row corpus to isolate the effect of scaling the trace.
 
+A [repeat after the time-bucket changes](trace-repeat.json) at
+[8ac8678](https://github.com/kenchengkc/temporal-correctness/commit/8ac8678d65a6cf2832e508d23baac31237ea4767)
+again matched every row, with identical counters and byte lengths. The CLI
+took 580.80 seconds with 24.3 MiB peak RSS. Both measurements used the
+same workload and shared VM. Differences in elapsed time alone do not
+establish a change in performance.
+
 ## Reproduce
 
 Use Python 3.11+ and a release build of the extension. The benchmark uses
