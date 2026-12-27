@@ -52,11 +52,20 @@ jobs:
           python -c 'from revision_index import History; from revision_index.polars import FrameIndex; assert History([], unit="s").lookup("A", 0) is None'
           revision-audit --help
           revision-replay --help
+          revision-archive --help
       - name: Verify joins, historical releases and benchmarks
         run: |
           python -m pytest -q
           revision-replay examples/retrieval/documents.jsonl examples/retrieval/queries.jsonl \
             -k 2 --run examples/retrieval/run.jsonl --min-recall 1 --html "${{ runner.temp }}/report.html"
+          d=examples/retrieval
+          work="${{ runner.temp }}"
+          revision-archive build "$d/documents.jsonl" "$work/demo.ri" --dimension 2
+          revision-replay "$work/demo.ri" "$d/queries.jsonl" --archive --verify --batch-size 2 \
+            -k 2 --run "$d/run.jsonl" --min-recall 1 --jsonl "$work/rows.jsonl"
+          python -m checks.exhaustive_disk --slots 3 --group 73
+          python -m benchmarks.disk smoke --repeats 1 --batches 16 64
+          python -m benchmarks.trace --check-rows
           python -m examples.vintages --all-orders
           python -m examples.vintages.snapshot --check
           python -m benchmarks.compare smoke --repeats 1

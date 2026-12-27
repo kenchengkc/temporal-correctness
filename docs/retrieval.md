@@ -4,7 +4,7 @@ Use this guide when a question has a timestamp and the knowledge base has
 changed. You need one record per document revision, a cutoff per question
 and embeddings from the same vector space. A recorded run is optional.
 
-The CLI reads local files. The engine uses no model service, vector database
+The CLI reads local files, including [Parquet embeddings](parquet.md). The engine uses no model service, vector database
 or Python ML packages. If you want to generate new embeddings, the
 [MiniLM example](../examples/sklearn_history/README.md) shows one way.
 
@@ -26,6 +26,22 @@ to **Latest** and look at `q1`. Both results arrived too late. Switch to
 original guide and note. In `q2` both latest hits are valid at the cutoff,
 yet one has displaced a better result. Checking timestamps on returned
 rows alone misses this error.
+
+## Choose a replay mode
+
+| Need | Command options |
+| --- | --- |
+| Interactive inspection of a small run | `--html FILE` and optionally `--out FILE` |
+| Summary counts only | Omit all output paths |
+| One result per query with bounded buffering | `--jsonl FILE --batch-size 128` |
+| Corpus larger than RAM | Build a [disk archive](archive.md) and use `--archive` |
+| Check the full archive before replay | `--archive --verify` |
+| Read [Parquet](parquet.md) questions and any unarchived documents | `--parquet` |
+
+Summary and JSON Lines modes consume batches in order and store query IDs
+and recorded hits on disk. A query with an explicit empty hit list is valid.
+Omitting the query's row from a supplied trace is an input error. Full
+report outputs and JSON Lines cannot be combined.
 
 ## Input contract
 
@@ -154,9 +170,10 @@ assert summarize(report)["observed_invalid"] == 1
 wrapper accepts iterables and one-dimensional NumPy arrays, copying native
 float32 buffers before releasing the GIL. It retains metadata for every
 input row. During construction, allow room for the source, packed buffers,
-decoded float32 rows and the final matrix. The evaluator also stores the
-query reports in memory. Split large query sets into batches using the
-Python API to reuse one index.
+decoded float32 rows and the final matrix. For large corpora, build a [DiskIndex](archive.md).
+The `iter_replay` and `summarize_results` functions accept streamed
+inputs. The convenience functions `replay` and `summarize` operate on
+a complete report.
 
 Each visible document costs one exact dot product. This makes the engine
 useful as a reference for evaluating another retriever. It does not model

@@ -12,6 +12,7 @@ It also supports [point-in-time joins for ML features](docs/joins.md).
 
 [Download the interactive report](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/retrieval.html)
 · [Audit your own run](docs/retrieval.md)
+· [Replay large corpora](docs/archive.md)
 · [Reproduce the study](examples/sklearn_history/README.md)
 · [Read the algorithm](docs/retrieval-design.md)
 
@@ -61,6 +62,24 @@ search recovers the guide and the note. The supplied trace matches all six
 expected hits. Replace it with your own [recorded results](docs/retrieval.md#recorded-results)
 to check an existing system in CI.
 
+## Replay a large corpus
+
+Build a reusable archive from unsorted revisions and stream one audit
+result per line. The archive and query batches can have very different
+sizes. This example uses the fixture from above.
+
+```sh
+revision-archive build "$d/documents.jsonl" demo.ri --dimension 2
+revision-replay demo.ri "$d/queries.jsonl" --archive --verify -k 2 \
+  --run "$d/run.jsonl" --batch-size 2 --jsonl results.jsonl
+```
+
+The CLI accepts [Parquet embeddings from Polars and Arrow](docs/parquet.md)
+and can check a recorded trace in any order. A temporary disk table
+tracks query IDs, so an audit can reject a duplicate on the final line
+without keeping the whole run in memory. For large runs, request counts
+or JSON Lines. Full JSON and HTML reports keep all results in memory.
+
 ## Use the index in Python
 
 ```python
@@ -87,12 +106,14 @@ Normalize both sides for cosine similarity.
 
 ## How it works
 
-Each revision has a window when it wins. A centered interval tree stores
+Each winning revision has a visibility window. In memory, a centered interval tree stores
 each live vector once and visits only one path for a given cutoff. The
 engine scores all visible documents and maintains a bounded heap. It
 returns exact results even if every top-scoring archived vector was later
-deleted. The index is immutable and in memory. Rebuild when the corpus
-changes.
+deleted. On disk, the Rust scanner groups queries by cutoff and scores
+up to eight at once while preserving the order of every floating-point
+sum. The two indexes use the same ranking and row provenance. Both are
+immutable. Build a new index when the corpus changes.
 
 For 2,048 documents with 64 revisions each and 384 dimensions, a batch of
 96 top-ten queries took **108 ms** on one CPU thread, versus **240 ms**
@@ -103,6 +124,8 @@ the tree took 750 ms. With short histories the advantage shrank or reversed.
 | Task | Starting point |
 | --- | --- |
 | Evaluate a RAG retriever | [Trace format, recall gates and reports](docs/retrieval.md) |
+| Replay a corpus larger than RAM | [Archive design, verification and lifecycle](docs/archive.md) |
+| Measure memory and throughput | [Disk](benchmarks/disk.md), [trace](benchmarks/trace.md) and [scanner](benchmarks/scan.md) benchmarks |
 | Inspect a working ML example | [MiniLM, NumPy and Faiss](examples/sklearn_history/README.md) |
 | Review exact retrieval | [Window construction, proof and costs](docs/retrieval-design.md) |
 | Prevent leakage in feature tables | [Python, Polars and the Parquet audit CLI](docs/joins.md) |
