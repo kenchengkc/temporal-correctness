@@ -89,7 +89,10 @@ pub(crate) fn validate(
             actual: v.len(),
         });
     }
-    if let Some(coordinate) = v.iter().position(|x| !x.is_finite()) {
+    // Reducing over all coordinates lets the compiler vectorize the valid
+    // case. Locate the first bad coordinate only to report a precise error.
+    if !v.iter().fold(true, |ok, x| ok & x.is_finite()) {
+        let coordinate = v.iter().position(|x| !x.is_finite()).unwrap();
         return Err(RetrievalError::NonFinite { row, coordinate });
     }
     Ok(())
