@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
+from dataclasses import dataclass, replace
 from importlib.resources import files
+from itertools import islice
 from typing import NotRequired, TypedDict
 
+from .disk import DiskIndex
 from .retrieval import (
     MAX_TICK,
+    Hit,
     Status,
     VectorIndex,
+    _coordinates,
     _identity,
     _integer,
     _Record,
@@ -77,7 +83,9 @@ class Report(TypedDict):
 class _Catalog:
     """Independent forward sweep for checking lineage, including deleted IDs."""
 
-    def __init__(self, rows: tuple[_Record, ...]):
+    def __init__(self, index: VectorIndex | DiskIndex):
+        self.disk = index if isinstance(index, DiskIndex) else None
+        rows = index._rows if isinstance(index, VectorIndex) else ()
         self.records = {(r.id, r.revision): r for r in rows}
         self.changes: dict[str, list[tuple[int, int]]] = {}
         for at, key, rev in sorted(
@@ -88,6 +96,8 @@ class _Catalog:
                 steps.append((at, rev))
 
     def winner(self, key: str, t: int) -> _Record | None:
+        if self.disk is not None:
+            return self.disk._winner(key, t)
         steps = self.changes.get(key)
         if not steps:
             return None
@@ -97,7 +107,11 @@ class _Catalog:
         return self.records[key, steps[i - 1][1]]
 
     def evidence(self, key: str, revision: int, t: int, score: float | None) -> Evidence:
-        row = self.records.get((key, revision))
+        row = (
+            self.records.get((key, revision))
+            if self.disk is None
+            else self.disk._record(key, revision)
+        )
         at = row.at if row else None
         status: Status
         if row is None or at is None:
@@ -141,11 +155,128 @@ def _validate(q: Query) -> None:
         raise ValueError("duplicate relevant document id")
 
 
-def replay(
-    index: VectorIndex,
+def _result(
+    q: Query,
+    now: list[Hit],
+    then: list[Hit],
+    visible: int,
+    k: int,
+    catalog: _Catalog,
+    observed: Mapping[str, Sequence[Reference]] | None,
+) -> Result:
+    t = q.cutoff
+    latest = [catalog.evidence(h.id, h.revision, t, h.score) for h in now]
+    exact = [catalog.evidence(h.id, h.revision, t, h.score) for h in then]
+    if len(exact) != min(k, visible) or any(h["status"] != "visible" for h in exact):
+        raise RuntimeError(f"historical retrieval invariant failed on {q.id!r}")
+    result = Result(
+        id=q.id,
+        text=q.text,
+        cutoff=str(t),
+        snapshot=q.snapshot or str(t),
+        visible=visible,
+        relevant=list(q.relevant),
+        eligible=[
+            key
+            for key in q.relevant
+            if (winner := catalog.winner(key, t)) is not None and not winner.deleted
+        ],
+        latest=latest,
+        as_of=exact,
+        filtered=[h for h in latest if h["status"] == "visible"],
+    )
+    if observed is not None:
+        if q.id not in observed:
+            raise ValueError(f"missing observed results for {q.id!r}")
+        refs = observed[q.id]
+        if len(refs) > k:
+            raise ValueError(f"more than k observed hits for {q.id!r}")
+        if any(not isinstance(ref, Reference) for ref in refs):
+            raise TypeError("expected observed Reference objects")
+        if len(set(refs)) != len(refs):
+            raise ValueError(f"duplicate observed revision for {q.id!r}")
+        recorded = []
+        for ref in refs:
+            _identity(ref.id, ref.revision)
+            recorded.append(catalog.evidence(ref.id, ref.revision, t, None))
+        result["observed"] = recorded
+    return result
+
+
+def _batch(
+    index: VectorIndex | DiskIndex,
+    catalog: _Catalog,
+    group: list[tuple[Query, bytes]],
+    k: int,
+    observed: Mapping[str, Sequence[Reference]] | None,
+) -> Iterator[Result]:
+    # One question may be asked at many snapshots. A query of the final
+    # corpus only needs scoring once per distinct vector in this batch.
+    probes = dict.fromkeys((t, v) for q, v in group for t in (MAX_TICK, q.cutoff))
+    ticks = [t for t, _ in probes]
+    packed = [v for _, v in probes]
+    if isinstance(index, DiskIndex):
+        matches = index._scan(packed, ticks, k)
+    else:
+        counts = {t: index.count(t) for t in set(ticks)}
+        rankings = index._packed_search(packed, ticks, k)
+        matches = [(counts[t], hits) for t, hits in zip(ticks, rankings, strict=True)]
+    answers = dict(zip(probes, matches, strict=True))
+    for q, vec in group:
+        _, latest = answers[MAX_TICK, vec]
+        n, exact = answers[q.cutoff, vec]
+        yield _result(q, latest, exact, n, k, catalog, observed)
+
+
+def iter_replay(
+    index: VectorIndex | DiskIndex,
     queries: Iterable[Query],
     *,
     k: int = 5,
+    batch_size: int = 128,
+    observed: Mapping[str, Sequence[Reference]] | None = None,
+) -> Iterator[Result]:
+    """Yield query results in order. Exhaust the iterator to validate all inputs.
+
+    An on-disk temporary table tracks query ID uniqueness across batches.
+    The caller owns the observed mapping and any results it chooses to retain.
+    """
+    _integer(k, "k", 1, MAX_TICK)
+    _integer(batch_size, "batch_size", 1, MAX_TICK)
+    catalog = _Catalog(index)
+    with closing(sqlite3.connect("")) as ledger:
+        ledger.execute("PRAGMA cache_size=-2048")
+        ledger.execute("CREATE TABLE seen (key TEXT PRIMARY KEY) WITHOUT ROWID")
+
+        def prepare() -> Iterator[tuple[Query, bytes]]:
+            for q in queries:
+                _validate(q)
+                try:
+                    ledger.execute("INSERT INTO seen VALUES (?)", (q.id,))
+                except sqlite3.IntegrityError as e:
+                    raise ValueError(f"duplicate query id {q.id!r}") from e
+                yield (
+                    replace(q, vector=(), relevant=tuple(q.relevant)),
+                    _coordinates(q.vector),
+                )
+
+        items = prepare()
+        n = 0
+        while group := list(islice(items, batch_size)):
+            n += len(group)
+            yield from _batch(index, catalog, group, k, observed)
+        if n == 0:
+            raise ValueError("expected at least one query")
+        if observed is not None and len(observed) != n:
+            raise ValueError("unexpected query id in observed run")
+
+
+def replay(
+    index: VectorIndex | DiskIndex,
+    queries: Iterable[Query],
+    *,
+    k: int = 5,
+    batch_size: int = 128,
     observed: Mapping[str, Sequence[Reference]] | None = None,
     title: str = "Historical retrieval",
     versions: Mapping[str, str] | None = None,
@@ -163,60 +294,7 @@ def replay(
     labels = dict(versions) if versions is not None else {}
     if not all(isinstance(key, str) and isinstance(v, str) for key, v in labels.items()):
         raise TypeError("version labels must map strings to strings")
-    catalog = _Catalog(index._rows)
-    results: list[Result] = []
-    seen: set[str] = set()
-    counts: dict[int, int] = {}
-    for q in queries:
-        _validate(q)
-        if q.id in seen:
-            raise ValueError(f"duplicate query id {q.id!r}")
-        seen.add(q.id)
-        t = q.cutoff
-        vector = list(q.vector)
-        now, then = index.search_many([vector, vector], [MAX_TICK, t], k=k)
-        latest = [catalog.evidence(h.id, h.revision, t, h.score) for h in now]
-        exact = [catalog.evidence(h.id, h.revision, t, h.score) for h in then]
-        if t not in counts:
-            counts[t] = index.count(t)
-        if len(exact) != min(k, counts[t]) or any(h["status"] != "visible" for h in exact):
-            raise RuntimeError(f"historical retrieval invariant failed on {q.id!r}")
-        result = Result(
-            id=q.id,
-            text=q.text,
-            cutoff=str(t),
-            snapshot=q.snapshot or str(t),
-            visible=counts[t],
-            relevant=list(q.relevant),
-            eligible=[
-                key
-                for key in q.relevant
-                if (winner := catalog.winner(key, t)) is not None and not winner.deleted
-            ],
-            latest=latest,
-            as_of=exact,
-            filtered=[h for h in latest if h["status"] == "visible"],
-        )
-        if observed is not None:
-            if q.id not in observed:
-                raise ValueError(f"missing observed results for {q.id!r}")
-            refs = observed[q.id]
-            if len(refs) > k:
-                raise ValueError(f"more than k observed hits for {q.id!r}")
-            if any(not isinstance(ref, Reference) for ref in refs):
-                raise TypeError("expected observed Reference objects")
-            if len(set(refs)) != len(refs):
-                raise ValueError(f"duplicate observed revision for {q.id!r}")
-            recorded = []
-            for ref in refs:
-                _identity(ref.id, ref.revision)
-                recorded.append(catalog.evidence(ref.id, ref.revision, t, None))
-            result["observed"] = recorded
-        results.append(result)
-    if not results:
-        raise ValueError("expected at least one query")
-    if observed is not None and seen != set(observed):
-        raise ValueError("unexpected query id in observed run")
+    results = list(iter_replay(index, queries, k=k, batch_size=batch_size, observed=observed))
     stats = index.stats
     return Report(
         schema_version=1,
@@ -233,32 +311,32 @@ def replay(
 
 def summarize(report: Report) -> dict[str, int]:
     """Raw counts with explicit denominators. Invalid or missing evidence earns no credit."""
-    rows = report["queries"]
-    totals = {
-        "queries": len(rows),
-        "eligible_queries": sum(bool(q["eligible"]) for q in rows),
-        "latest_hits": sum(len(q["latest"]) for q in rows),
-        "as_of_hits": sum(len(q["as_of"]) for q in rows),
-        "filtered_hits": sum(len(q["filtered"]) for q in rows),
-        "latest_queries_with_invalid_hits": sum(
-            len(q["latest"]) != len(q["filtered"]) for q in rows
-        ),
-        "as_of_target_hits": 0,
-        "filtered_target_hits": 0,
-        "filtered_overlap": 0,
-        "latest_changed_rankings": 0,
-        "latest_id_overlap": 0,
-    }
-    totals["latest_invalid"] = totals["latest_hits"] - totals["filtered_hits"]
-    if "observed" in rows[0]:
-        totals.update(
-            observed_hits=0,
-            observed_invalid=0,
-            observed_unknown=0,
-            observed_overlap=0,
-            observed_target_hits=0,
-        )
+    return summarize_results(report["queries"])
+
+
+def summarize_results(rows: Iterable[Result]) -> dict[str,int]:
+    """Accumulate the same counts from a stream, retaining one result at a time."""
+    totals = dict.fromkeys((
+        "queries", "eligible_queries", "latest_hits", "as_of_hits", "filtered_hits",
+        "latest_queries_with_invalid_hits", "as_of_target_hits", "filtered_target_hits",
+        "filtered_overlap", "latest_changed_rankings", "latest_id_overlap","latest_invalid",
+    ),0)
     for q in rows:
+        if totals["queries"] == 0 and "observed" in q:
+            totals.update(
+                observed_hits=0, observed_invalid=0, observed_unknown=0,
+                observed_overlap=0, observed_target_hits=0,
+            )
+        if ("observed" in q) != ("observed_hits" in totals):
+            raise ValueError("inconsistent observed trace coverage")
+        totals["queries"] += 1
+        totals["eligible_queries"] += bool(q["eligible"])
+        totals["latest_hits"] += len(q["latest"])
+        totals["as_of_hits"] += len(q["as_of"])
+        totals["filtered_hits"] += len(q["filtered"])
+        invalid = len(q["latest"]) - len(q["filtered"])
+        totals["latest_invalid"] += invalid
+        totals["latest_queries_with_invalid_hits"] += invalid > 0
         target = set(q["eligible"])
         expected = {(h["id"], h["revision"]) for h in q["as_of"]}
         expected_ids = {h["id"] for h in q["as_of"]}
@@ -279,6 +357,8 @@ def summarize(report: Report) -> dict[str, int]:
                 totals["observed_hits"] += len(hits)
                 totals["observed_invalid"] += len(hits) - len(visible)
                 totals["observed_unknown"] += sum(h["status"] == "unknown" for h in hits)
+    if totals["queries"] == 0:
+        raise ValueError("expected at least one result")
     return totals
 
 

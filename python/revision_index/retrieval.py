@@ -131,9 +131,14 @@ class VectorIndex:
     ) -> list[list[Hit]]:
         """Search aligned query vectors and cutoffs in one native call."""
         _integer(k, "k", 0, MAX_TICK)
-        matches = self._native.search_many(
+        return self._packed_search(
             [_coordinates(v) for v in vectors], [_time(t) for t in cutoffs], k
         )
+
+    def _packed_search(
+        self, vectors: list[bytes], ticks: list[int], k: int
+    ) -> list[list[Hit]]:
+        matches = self._native.search_many(vectors, ticks, k)
         result = []
         for batch in matches:
             hits = []

@@ -89,3 +89,14 @@ impl Vectors {
         ])
     }
 }
+
+/// Validate the native-endian packed data produced by the Python input
+/// adapter, including revisions which never become visible. No scalar boxing.
+#[pyfunction]
+pub(crate) fn finite_vector(data: &[u8]) -> bool {
+    let (values, tail) = data.as_chunks::<4>();
+    tail.is_empty()
+        && values
+            .iter()
+            .all(|&bytes| f32::from_ne_bytes(bytes).is_finite())
+}
