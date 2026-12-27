@@ -102,3 +102,43 @@ batch buffer alive. Pass the iterators directly to consumers and exhaust
 them to check every row. Errors can occur after a valid prefix.
 The separate `iter_replay` batch size (`--batch-size` on the CLI)
 controls how many questions share a scan of the archive.
+
+## Reproduce the delayed-release audit with Polars
+
+Start with the [generated scikit-learn inputs](../examples/sklearn_history/README.md#reproduce-the-experiment).
+The following conversion uses variable-length document vectors for
+deletions and fixed-size query vectors for a 384-coordinate encoder.
+It materializes the small example in Polars. For larger inputs, write
+each Parquet file directly from your embedding job.
+
+```python
+from pathlib import Path
+import polars as pl
+
+data = Path("sklearn-run")
+for stem in ("documents", "queries"):
+    frame = pl.read_ndjson(data / f"{stem}.jsonl")
+    dtype = pl.List(pl.Float32) if stem == "documents" else pl.Array(pl.Float32, 384)
+    frame.with_columns(pl.col("vector").cast(dtype)).write_parquet(
+        data / f"{stem}.parquet", row_group_size=37
+    )
+```
+
+The published [Faiss trace](../examples/sklearn_history/delayed.jsonl)
+deliberately withholds embeddings for the last release. Its overall
+recall passes 95%. Running the per-release check below exits 1 and
+writes all seven intervals.
+
+```sh
+d=sklearn-run
+revision-archive build "$d/documents.parquet" "$d/columnar.ri" --dimension 384 --parquet
+revision-replay "$d/columnar.ri" "$d/queries.parquet" --archive --verify --parquet \
+  -k 5 --run examples/sklearn_history/delayed.jsonl --by-time "$d/buckets.jsonl" \
+  --batch-size 17 --min-bucket-recall 0.95
+```
+
+On the pinned CPU example, JSON Lines and Parquet yielded the same
+[archive fingerprint](../examples/sklearn_history/FAISS.md#a-delayed-embedding-batch).
+Using 37-row Parquet groups and 17-question replay batches reproduced
+the [recorded intervals](../examples/sklearn_history/periods.jsonl)
+byte for byte. Compare with `cmp sklearn-run/buckets.jsonl examples/sklearn_history/periods.jsonl`.
