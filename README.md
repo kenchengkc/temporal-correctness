@@ -28,9 +28,8 @@ python -m examples.vintages
 ```
 
 The replay checks all 183 daily decisions in a seven-row sample against
-a simple scan. A deliberately leaky join gets 177 wrong. This is a
-counterexample built from six BEA releases, not an estimate of leakage
-frequency in other datasets.
+a simple scan. A deliberately leaky join gets 177 wrong. That count depends
+on the six BEA releases and the date window in this example.
 
 To start with just the Python standard library, run `python replay.py` and
 `python -m unittest`. The [reference scan](docs/reference.md) also includes

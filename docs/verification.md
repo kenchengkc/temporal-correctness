@@ -4,6 +4,48 @@ Tests compare source identities, including matches with null or repeated
 values. They exercise the contract on a bounded domain. They cannot prove
 that an upstream data feed or every possible program input is correct.
 
+## Extended run on December 27, 2026
+
+[Source revision f5b0b32](https://github.com/kenchengkc/temporal-correctness/commit/f5b0b32c808ad3fba65bcf3d0856e8e407aca713)
+passed [the standard CI matrix](https://github.com/kenchengkc/temporal-correctness/actions/runs/52040994780).
+The larger checks below ran separately on Linux x86-64 using the same code.
+CI keeps the small cases so routine changes are quick to verify.
+
+| Events × revisions | Half-open case range | Histories | Lookup comparisons | Mismatches |
+| --- | --- | ---: | ---: | ---: |
+| 3 × 3 | [0, 134217728) | 134,217,728 | 4,026,531,840 | 0 |
+| 5 × 2 | [0, 536870912) | 536,870,912 | 16,106,127,360 | 0 |
+| 5 × 2 | [536870912, 1073741824) | 536,870,912 | 16,106,127,360 | 0 |
+
+The [Rust enumerator](../examples/exhaustive.rs) checked 30 answers per
+case. The two shapes cover different failure modes. Three revision slots
+allow deletion followed by restoration. Five events exercise an uneven
+tree with ties and fallback across subtrees. The counts describe cases in
+these fixed synthetic domains.
+
+The separate DuckDB campaign ran 20 seeds with 10,000 valid generated
+examples apiece. All **15,200,000** generated SQL probe comparisons
+agreed, counting each probe once. This excludes duplicate executions in
+the scalar and batch APIs, discarded draws, fixed test cases and reruns.
+Small generated cases exercise the scalar fallback. The Rust batch tests
+and [million-probe runs](../benchmarks/README.md) exercise regrouping.
+
+To reproduce the extended run, use Rust 1.101.0, CPython 3.12.16, pytest
+9.2.0, Hypothesis 6.179.0, Polars 2.2.0 and DuckDB 2.0.1. From the root
+with the test extra installed, run the following in Bash.
+
+```bash
+set -e
+cargo build --locked --release --example exhaustive
+target/release/examples/exhaustive 3 3
+target/release/examples/exhaustive 5 2 0 536870912
+target/release/examples/exhaustive 5 2 536870912 1073741824
+for seed in {2026122701..2026122720}; do
+  REVISION_CASES=10000 python -m pytest checks/test_oracles.py -q \
+    --hypothesis-seed "$seed" --hypothesis-show-statistics
+done
+```
+
 ## Independent checks
 
 - The original [Python scan](../python/temporal_correctness/__init__.py)
