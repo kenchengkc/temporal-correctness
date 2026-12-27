@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 from ._jsonl import _rows
@@ -16,7 +17,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("build", help="stream versioned documents into a new archive")
-    build.add_argument("documents", type=Path, help="source document JSONL")
+    build.add_argument("documents", type=Path, help="documents in JSONL or Parquet")
+    build.add_argument("--parquet", action="store_true", help="read documents from Parquet")
     build.add_argument("archive", type=Path, help="new file in an existing directory")
     build.add_argument("--dimension", type=int, required=True, help="embedding width")
     commands.add_parser("info", help="read the manifest").add_argument("archive", type=Path)
@@ -28,7 +30,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "build":
-            rows = (Document(**row) for row in _rows(args.documents))
+            rows: Iterator[Document]
+            if args.parquet:
+                from .parquet import documents
+
+                rows = documents(args.documents)
+            else:
+                rows = (Document(**row) for row in _rows(args.documents))
             reader = DiskIndex.build(args.archive, rows, dimension=args.dimension)
         else:
             reader = DiskIndex(args.archive)
@@ -42,6 +50,7 @@ def main() -> int:
             )
         return 0
     except (
+        ImportError,
         OSError,
         ValueError,
         TypeError,

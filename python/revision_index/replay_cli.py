@@ -1,4 +1,4 @@
-"""Replay historical retrieval from JSON Lines and optionally check a recorded run."""
+"""Replay historical retrieval from JSON Lines or Parquet and optionally check a recorded run."""
 
 from __future__ import annotations
 
@@ -88,7 +88,12 @@ def _write(outputs: list[tuple[Path, str]]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("documents", type=Path, help="versioned corpus JSONL or archive path")
+    parser.add_argument("documents", type=Path, help="JSONL, Parquet or archive path")
+    parser.add_argument(
+        "--parquet",
+        action="store_true",
+        help="read queries and any unarchived documents from Parquet",
+    )
     parser.add_argument("--archive", action="store_true", help="read a revision-archive file")
     parser.add_argument(
         "--verify", action="store_true", help="fully verify --archive before querying"
@@ -99,7 +104,7 @@ def main() -> int:
     parser.add_argument(
         "--jsonl", type=Path, help="stream one result per line instead of a full report"
     )
-    parser.add_argument("queries", type=Path, help="historical queries JSONL")
+    parser.add_argument("queries", type=Path, help="historical queries in JSONL or Parquet")
     parser.add_argument(
         "--run", type=Path, help="check an observed run, fail on invalid hits"
     )
@@ -132,7 +137,13 @@ def main() -> int:
             if path.is_symlink() or path.exists() or not path.parent.is_dir():
                 raise ValueError(f"expected a new file in an existing directory: {path}")
         with ExitStack() as resources:
-            it = (Query(**row) for row in _rows(args.queries))
+            it: Iterator[Query]
+            if args.parquet:
+                from .parquet import queries as parquet_queries
+
+                it = parquet_queries(args.queries)
+            else:
+                it = (Query(**row) for row in _rows(args.queries))
             first = next(it, None)
             if first is None:
                 raise ValueError("empty query file")
@@ -143,10 +154,14 @@ def main() -> int:
                 if args.verify:
                     index.verify()
             else:
-                index = VectorIndex(
-                    (Document(**row) for row in _rows(args.documents)),
-                    dimension=len(list(first.vector)),
-                )
+                rows: Iterator[Document]
+                if args.parquet:
+                    from .parquet import documents
+
+                    rows = documents(args.documents)
+                else:
+                    rows = (Document(**row) for row in _rows(args.documents))
+                index = VectorIndex(rows, dimension=len(list(first.vector)))
             trace = None
             if args.run:
                 db = resources.enter_context(closing(sqlite3.connect("")))
@@ -199,6 +214,7 @@ def main() -> int:
             return 1
         return 0
     except (
+        ImportError,
         OSError,
         ValueError,
         TypeError,
