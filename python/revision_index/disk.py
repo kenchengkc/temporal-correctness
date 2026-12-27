@@ -32,6 +32,7 @@ _APPLICATION = 0x52495658  # RIVX
 _FORMAT = 1
 _OFFSET = 1 << 63
 _BLOCK_BYTES = 1 << 20
+_SORT_AT = 65536
 _OPTIONS = """
 PRAGMA trusted_schema=OFF;
 PRAGMA mmap_size=0;
@@ -69,17 +70,29 @@ class ArchiveError(ValueError):
     """An archive cannot be read or failed validation."""
 
 
+def _open(path: str | Path, *, uri: bool = False) -> sqlite3.Connection:
+    # Keep BEGIN/COMMIT explicit across Python versions and changes to
+    # sqlite3's default transaction mode.
+    if sys.version_info >= (3, 12):
+        return sqlite3.connect(path, uri=uri, autocommit=True)
+    return sqlite3.connect(path, uri=uri, isolation_level=None)
+
+
 def _windows(db: sqlite3.Connection) -> Iterator[tuple[int, int, int, int, int, str]]:
     # In descending revision order the earliest higher release seen so far
     # cuts off this row. The state fits in one record even for a very hot ID.
     key: str | None = None
     rank = -1
     end: int | None = None
-    for pos, doc, _, at, deleted in db.execute(_WINDOW_INPUT):
+    previous: int | None = None
+    for pos, doc, rev, at, deleted in db.execute(_WINDOW_INPUT):
         if doc != key:
             key = doc
             rank += 1
             end = None
+        elif rev == previous:
+            raise ValueError(f"duplicate document revision at row {pos}")
+        previous = rev
         if at is None or (end is not None and end <= at):
             continue
         yield pos, rank, at, MAX_TICK if end is None else end - 1, deleted, doc
@@ -141,18 +154,26 @@ def _build(db: sqlite3.Connection, docs: Iterable[Document], dimension: int) -> 
             db.execute("INSERT INTO payload VALUES (?,?)", (i, raw))
         n += 1
         unknown += doc.available_at is None
-    try:
-        db.execute("CREATE UNIQUE INDEX versions ON records(key, rev DESC)")
-    except sqlite3.IntegrityError as e:
-        raise ValueError("duplicate document revision") from e
-    db.executemany("INSERT INTO windows VALUES (?,?,?,?,?,?)", _windows(db))
+    # A covering index makes the reverse sweep sequential, even if source
+    # and document orders are unrelated. _windows checks adjacent identities
+    # before excluding any release, including unknowns and tombstones.
+    db.execute("CREATE INDEX versions ON records(key, rev DESC, at, deleted)")
+    if n < _SORT_AT:
+        db.executemany("INSERT INTO windows VALUES (?,?,?,?,?,?)", _windows(db))
+    else:
+        # Avoid dirtying random pages for archives larger than the page cache.
+        # This staging sort contains metadata only, never the vector payloads.
+        db.execute("CREATE TEMP TABLE staged AS SELECT * FROM windows LIMIT 0")
+        db.executemany("INSERT INTO staged VALUES (?,?,?,?,?,?)", _windows(db))
+        db.execute("INSERT INTO windows SELECT * FROM staged ORDER BY pos")
+        db.execute("DROP TABLE staged")
     db.execute("CREATE UNIQUE INDEX changes ON windows(key, first DESC)")
     (versions,) = db.execute("SELECT count(*) FROM windows WHERE deleted=0").fetchone()
     db.execute(
         "INSERT INTO manifest VALUES (?,?,?,?,?)",
         (dimension, n, unknown, versions, digest.hexdigest()),
     )
-    db.commit()
+    db.execute("COMMIT")
 
 
 class DiskIndex:
@@ -167,7 +188,7 @@ class DiskIndex:
         if not self.path.is_file():
             raise FileNotFoundError(self.path)
         try:
-            db = sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)
+            db = _open(self.path.as_uri() + "?mode=ro&immutable=1", uri=True)
             try:
                 db.executescript(_OPTIONS + "PRAGMA query_only=ON;")
                 (app,) = db.execute("PRAGMA application_id").fetchone()
@@ -209,7 +230,7 @@ class DiskIndex:
             raise FileExistsError(dest)
         with TemporaryDirectory(dir=dest.parent, prefix=".revision-build-") as temp:
             staging = Path(temp) / "index"
-            with closing(sqlite3.connect(staging)) as db:
+            with closing(_open(staging)) as db:
                 _build(db, documents, dimension)
             # link(2) is an atomic no-replace publish, even for concurrent
             # builders. Use the same directory to stay on the same filesystem.
@@ -263,7 +284,7 @@ class DiskIndex:
                 raise ArchiveError("SQLite integrity check failed")
             self._verify_rows(db)
             stored = db.execute(
-                "SELECT pos,rank,first,last,deleted,key FROM windows ORDER BY key,first DESC"
+                "SELECT pos,rank,first,last,deleted,key FROM windows NOT INDEXED ORDER BY key,first DESC"
             )
             live = 0
             for expected in _windows(db):
