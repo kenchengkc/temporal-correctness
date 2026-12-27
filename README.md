@@ -150,7 +150,7 @@ the tree took 750 ms. With short histories the advantage shrank or reversed.
 
 ## How we checked the implementation
 
-Two versions of the scanner and archive builder each replayed
+Two builds of the archive engine each replayed
 [all 134,217,728 histories in a nine-slot model](docs/verification.md#exhaustive-archive-model).
 A Python reference independently reconstructed every ranked list. Both
 implementations agreed on all 722,686,464 returned hits. The model
