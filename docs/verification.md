@@ -11,12 +11,13 @@ that an upstream data feed or every possible program input is correct.
   source positions and scores against independent snapshot reconstruction.
   The suite also exercises numeric limits, simultaneous changes, concurrent
   readers and larger shuffled histories.
-- A separate [Hypothesis test](../checks/test_vectors.py) passed 20,000
-  generated examples with seed 20261228 on Linux x86-64, Python 3.12.16,
-  NumPy 2.5.5 and Hypothesis 6.179.0. Each uses nine query/time pairs.
+- A separate [Hypothesis test](../checks/test_vectors.py) passed 100,000
+  generated examples at [fcf7e8d](https://github.com/kenchengkc/temporal-correctness/commit/fcf7e8dc969afe0c04750c020fb05291b3979c96)
+  with seed 20261227 on Linux x86-64, Python 3.12.16, NumPy 2.5.5
+  and Hypothesis 6.179.0. Each uses nine query/time pairs.
   The Python oracle narrows values to binary32, accumulates products in order
   and sorts all winners. Reversals and scalar/batch comparisons are checks
-  on the same examples. The count excludes 1,366 discarded draws.
+  on the same examples. The count excludes 7,017 discarded draws.
 - The [trace tests](../checks/test_replay.py) check diagnosis, exit codes,
   output handling, 64-bit identifiers and HTML data escaping.
   The [offline report test](../checks/test_report_snapshot.py) verifies
@@ -34,8 +35,8 @@ following from the checkout.
 
 ```sh
 cargo test --locked --release --test retrieval
-VECTOR_CASES=20000 python -m pytest -q checks/test_vectors.py \
-  --hypothesis-seed 20261228 --hypothesis-show-statistics
+VECTOR_CASES=100000 python -m pytest -q checks/test_vectors.py \
+  --hypothesis-seed 20261227 --hypothesis-show-statistics
 ```
 
 ## Archive verification
