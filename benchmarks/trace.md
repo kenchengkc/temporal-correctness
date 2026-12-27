@@ -29,6 +29,14 @@ took 580.80 seconds with 24.3 MiB peak RSS. Both measurements used the
 same workload and shared VM. Differences in elapsed time alone do not
 establish a change in performance.
 
+The [clean control](trace-clean.json) used the wheel from
+[5397ed0](https://github.com/kenchengkc/temporal-correctness/commit/5397ed06ece1f1510ff709270e4187520005e257)
+on Python 3.11.18, with batches of 32 under the same address-space
+limit. The CLI accepted all 1,000,000 observations and reported zero
+invalid hits. The checker matched all 1,000,000 rows and all 17 counters.
+The clean run changes the runtime, batch size and trace contents, so it
+serves as a correctness control only.
+
 ## Reproduce
 
 Use Python 3.11+ and a release build of the extension. The benchmark uses
@@ -51,6 +59,14 @@ results. Redirect stdout separately to keep measurements.
 ```sh
 python -m benchmarks.trace --queries 1000000 --batch-size 128 --limit 128 \
   --check-rows --directory .. > trace-million.json
+```
+
+To check a fully correct retriever, use the same input size and ask
+the generator for the exact revision on every question.
+
+```sh
+python -m benchmarks.trace --queries 1000000 --batch-size 32 --limit 128 \
+  --check-rows --clean --directory .. > trace-clean.json
 ```
 
 Omit `--check-rows` for a summary-only pass. Both modes read the full
