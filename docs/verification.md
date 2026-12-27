@@ -61,6 +61,42 @@ that spill to disk, signed bounds and undefined recall. See the
 [large archive](../benchmarks/disk.md) and [million-query replay](../benchmarks/trace.md)
 for separate end-to-end tests.
 
+### Reading archives across Python versions
+
+One release wheel built at
+[5397ed0](https://github.com/kenchengkc/temporal-correctness/commit/5397ed06ece1f1510ff709270e4187520005e257)
+ran on four CPython versions on Linux x86-64. Each environment built
+its own 1,048,576-row archive. All four environments then opened each
+file, ran full verification and answered the same 64 probes twice.
+[All 16 combinations](../benchmarks/portability.jsonl) matched the same
+input fingerprint, three snapshot counts and independent NumPy ranking
+digest, including the exact binary64 scores of the 630 hits.
+
+| Runtime index in the results | CPython | SQLite | NumPy |
+| ---: | --- | --- | --- |
+| 0 | 3.11.18 | 3.55.0 | 2.0.2 |
+| 1 | 3.12.16 | 3.55.0 | 2.5.5 |
+| 2 | 3.13.5 | 3.46.1 | 2.5.5 |
+| 3 | 3.14.11 | 3.55.0 | 2.5.5 |
+
+In a separate check before installing NumPy, each environment built
+the MiniLM archive from the 872 source rows. All 16 writer and reader
+pairs reproduced the same 210 per-query JSON Lines records when
+auditing the historical Faiss trace. These checks cover the tested
+Linux builds. They do not establish cross-platform compatibility.
+
+To rerun the [archive matrix](../checks/portability.py), install the
+same project build and NumPy in the environments you want to compare.
+From the repository root, provide paths to the corresponding Python
+executables. The default smoke check uses 256 rows. Allow several GiB
+of free space and additional time for the larger workload.
+
+```sh
+python -m checks.portability /path/to/first/python /path/to/second/python
+python -m checks.portability --shape archive --directory .. \
+  /path/to/first/python /path/to/second/python > portability.jsonl
+```
+
 ## Feature joins on December 27, 2026
 
 [Source revision f5b0b32](https://github.com/kenchengkc/temporal-correctness/commit/f5b0b32c808ad3fba65bcf3d0856e8e407aca713)
