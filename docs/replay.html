@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>GDP in hindsight · Revision Index</title>
+<style>
+:root {
+  --paper: #f6f6ef;
+  --ink: #162c29;
+  --muted: #536560;
+  --rule: #ced6ce;
+  --teal: #006a58;
+  --copper: #a4401b;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --serif: Georgia, "Times New Roman", serif;
+}
+* { box-sizing: border-box }
+html { font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
+body { color: var(--ink); background: var(--paper); margin: 0; font-variant-numeric: tabular-nums }
+main { width: min(1100px,92%); margin: auto; padding: 26px 0 46px }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: #879992 }
+a:hover { text-decoration-color: currentColor }
+button, input { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation }
+button { background: none; border: 0; padding: 0 }
+button:disabled { cursor: default; opacity: .36 }
+button, summary, label, a { -webkit-tap-highlight-color: transparent }
+:focus-visible, .choice:has(:focus-visible) { outline: 3px solid #145bb4; outline-offset: 4px }
+h1, h2, p, figure { margin: 0 }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.mast, .brand, .pair, .controls, .dates, .buttons, .foot, .heading, .sources summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px
+}
+.mast { padding: 0 0 15px; border-bottom: 1px solid var(--ink) }
+.brand, .label { font: 600 .72rem/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase }
+.brand { letter-spacing: .12em; gap: 9px; font-size: .81rem }
+.mast a, .foot { color: var(--muted); font-size: .83rem }
+.mast a { text-decoration: none; min-height: 32px; display: flex; align-items: center }
+.mast a:hover { text-decoration: underline }
+.intro { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; padding: 32px 0 }
+h1 { font: 400 clamp(3rem,5.4vw,4.35rem)/1.02 var(--serif); letter-spacing: -.047em }
+h1 i { font-weight: 400; color: var(--teal) }
+.intro p { max-width: 430px; font-size: 1.025rem; color: #374c47; text-wrap: pretty }
+.board { display: grid; grid-template-columns: minmax(0,2.22fr) minmax(300px,1fr);
+  background: #fffefa; border: 1px solid #bcc8bf; border-radius: 12px; overflow: hidden }
+.left { padding: 26px 30px 23px; min-width: 0 }
+.controls { align-items: flex-start; gap: 20px }
+.label { color: var(--muted) }
+fieldset { padding: 0; border: 0; margin: 0; min-width: 0 }
+legend { padding: 0 }
+.buttons { margin-top: 8px; gap: 0; border: 1px solid #acbcb3; border-radius: 7px }
+.choice { font-size: .93rem; display: flex; justify-content: center; align-items: center;
+  cursor: pointer; min-height: 46px; padding: 0 14px; gap: 7px; margin: -1px 0; border-radius: 6px }
+.choice:first-child { margin-left: -1px }
+.choice:last-child { margin-right: -1px }
+.choice span { font-size: .8rem; color: var(--muted) }
+.choice:has(:checked) { background: var(--ink); color: white }
+.choice:has(:checked) span { color: #dcece4 }
+.choice input { position: absolute; opacity: 0; width: 1px; height: 1px }
+.buttons:has(input:focus-visible) .choice { outline-offset: 3px }
+.buttons b { font-weight: 600 }
+.dates { margin-top: 8px; gap: 8px }
+.clock { min-width: 43% }
+.clock label { display: block }
+.dates button { width: 44px; height: 44px; display: grid; place-items: center;
+  border: 1px solid #acbcb3; border-radius: 50% }
+.dates button:hover:enabled, .choice:hover:not(:has(:checked)) { background: #e8efe9 }
+.dates svg { width: 18px; stroke: currentColor; stroke-width: 1.8; fill: none }
+#instant { display: block; text-align: center; font-size: 1.05rem; font-weight: 600; line-height: 1.35 }
+#seconds { display: block; font: .79rem/1.55 var(--mono); color: var(--muted) }
+figure { border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 18px }
+.heading { font-size: .9rem; gap: 4px; margin-bottom: 15px }
+.heading h2 { font-size: 1rem; font-weight: 600; letter-spacing: -.02em }
+.heading span { font-size: .8rem; color: var(--muted) }
+.graph { margin: 0 9px; position: relative; --position: 50% }
+.plot { position: relative; height: 190px; cursor: crosshair; touch-action: pan-y; user-select: none;
+  background: linear-gradient(to right,#ecf5ef56 var(--position),transparent var(--position)),
+    repeating-linear-gradient(to bottom,#d7e1d9 0 1px,transparent 1px 25%) }
+.plot::before { content: ""; position: absolute; inset: 0 0 0 var(--position);
+  background: repeating-linear-gradient(130deg,#ebece5 0 1px,transparent 1px 6px),#f8f8f2aa }
+.step { width: 100%; height: 100%; overflow: visible; position: absolute; inset: 0; pointer-events: none }
+.step path { vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-width: 2.6; fill: none }
+#upcoming { stroke: #84928d; stroke-dasharray: 5 4 }
+#known { stroke: var(--teal) }
+#cursor { position: absolute; left: var(--position); top: 0; bottom: 0; width: 2px;
+  background: var(--teal); transform: translateX(-50%); pointer-events: none }
+.point { position: absolute; transform: translate(-50%,-50%); color: var(--teal);
+  height: 14px; width: 14px; border: 2.5px solid currentColor; background: #fffefa; border-radius: 50% }
+.point span { position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%);
+  background: #fffefa; border-radius: 3px; font: 600 .83rem/1.35 var(--mono); padding: 2px 3px }
+.point.low span { top: 13px; bottom: auto }
+.point.future { color: #536560; width: 12px; height: 12px; border-width: 1.8px }
+.point.winner { background: var(--teal); box-shadow: 0 0 0 4px #006a582a }
+.point.winner span { color: white; background: var(--teal) }
+.point.leak { color: var(--copper); background: #fff1e8 }
+.point.leak span { background: #fff1e8 }
+#clock-slider { appearance: none; -webkit-appearance: none; display: block; position: relative;
+  width: calc(100% + 22px); margin: -21px -11px 0; height: 44px; background: none; touch-action: pan-y }
+#clock-slider::-webkit-slider-runnable-track { height: 3px; background: #c7d0c9; border-radius: 6px }
+#clock-slider::-moz-range-track { height: 3px; background: #c7d0c9; border-radius: 6px }
+#clock-slider::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px;
+  background: var(--teal); border: 3px solid white; box-shadow: 0 0 0 1px var(--teal);
+  border-radius: 50%; margin-top: -9px }
+#clock-slider::-moz-range-thumb { width: 17px; height: 17px; border-radius: 50%;
+  background: var(--teal); border: 3px solid white; box-shadow: 0 0 0 1px var(--teal) }
+#clock-slider:focus-visible { outline: none }
+#clock-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px #145bb4 }
+#clock-slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px #145bb4 }
+#release-dates { position: relative; height: 43px; margin: -10px 0 0 }
+#release-dates button { position: absolute; transform: translateX(-50%); min-width: 44px; white-space: nowrap;
+  height: 44px; font: .78rem var(--mono); border-radius: 5px; color: #435750 }
+#release-dates button:hover { background: #edf1ea }
+#release-dates button[aria-pressed=true] { color: var(--teal); font-weight: bold; text-decoration: underline }
+figcaption { font-size: .811rem; color: var(--muted); margin-top: 9px }
+.result { border-left: 1px solid var(--rule); padding: 26px 25px; background: #eff3eb;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 18px }
+.result .label { display: flex; align-items: center; gap: 8px; color: inherit }
+.reading { color: var(--teal) }
+.reading.later { color: var(--copper) }
+.reading + .reading { border-top: 1px solid #c5d1c8; padding-top: 18px }
+.rate { display: block; margin: 4px 0; font: 400 3.85rem/1.04 var(--serif); letter-spacing: -.045em }
+.rate.empty { font-size: 2.5rem; line-height: 1.6 }
+.detail { display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  font-size: .835rem; color: var(--ink) }
+.detail a { color: var(--muted) }
+.detail a[hidden] { display: none }
+a[target="_blank"]::after { content: "↑"; display: inline-block; transform: rotate(45deg); margin-left: .25em }
+#note { border-top: 1px solid #c5d1c8; padding-top: 16px; font-size: .94rem;
+  min-height: 104px; text-wrap: pretty }
+#note strong { display: block; margin-bottom: 4px; color: var(--teal) }
+#note.leak strong { color: var(--copper) }
+.sources { margin: 24px 0 0; border-block: 1px solid #aebeb5 }
+.sources summary { cursor: pointer; padding: 18px 0; list-style: none; font-weight: 600 }
+.sources summary::-webkit-details-marker { display: none }
+.sources summary::after { content: "+"; font: 1.5rem/1 var(--mono) }
+.sources[open] summary::after { content: "−" }
+.method { display: grid; grid-template-columns: 1fr 1.4fr; gap: 4%; padding: 2px 0 24px;
+  font-size: .91rem; color: #364f49 }
+.method p + p { margin-top: 12px }
+code { font: .85rem var(--mono); color: var(--teal); overflow-wrap: anywhere }
+table { width: 100%; border-collapse: collapse; text-align: left }
+th, td { padding: 7px 6px; font-weight: 400; border-bottom: 1px solid var(--rule) }
+th { color: var(--muted); font-size: .79rem }
+td:nth-child(3), th:nth-child(3) { text-align: right }
+td:last-child, th:last-child { text-align: right }
+tr.selected { color: #005b4e; background: #def1e4 }
+tr.selected td { font-weight: 600 }
+.foot { margin-top: 18px }
+@media (max-width: 1030px) {
+  .intro p { max-width: 380px }
+  .board { grid-template-columns: minmax(0,1fr) 275px }
+  .left, .result { padding: 22px 20px }
+  .choice { flex-direction: column; gap: 0; line-height: 1.2; min-width: 74px }
+  .clock { min-width: 48% }
+  .detail { font-size: .8rem }
+}
+@media (max-width: 820px) {
+  main { max-width: 660px; padding-top: 16px }
+  .intro { display: block; padding: 21px 0 }
+  .intro p { margin-top: 10px; max-width: 560px; font-size: .96rem }
+  .board { display: block }
+  .result { display: grid; border-top: 1px solid var(--rule); border-left: 0;
+    grid-template-columns: 1fr 1fr; gap: 14px 0 }
+  .reading + .reading { border: 0; border-left: 1px solid #bbcbbf; padding: 0 0 0 16px }
+  .reading:first-child { padding-right: 12px }
+  .rate { font-size: 3rem }
+  .detail { display: block }
+  .detail a { display: block; margin-top: 3px; width: fit-content }
+  #note { grid-column: 1 / -1; min-height: 0; padding-top: 12px; font-size: .89rem }
+  #note strong { display: inline; margin-right: 4px }
+  .method { display: block }
+  table { margin-top: 12px }
+  .plot { height: 165px }
+}
+@media (max-width: 510px) {
+  main { width: calc(100% - 28px); padding: 10px 0 24px }
+  .mast { padding-bottom: 6px }
+  .brand { font-size: .69rem; letter-spacing: .09em; gap: 6px }
+  .mast a { font-size: .76rem }
+  .intro { padding: 18px 0 16px }
+  h1 { font-size: clamp(2.1rem,10.6vw,3.15rem) }
+  .intro p { font-size: .89rem; line-height: 1.42; margin-top: 7px }
+  .board { border-radius: 9px }
+  .left { padding: 14px 14px 12px }
+  .controls { display: block }
+  .label { font-size: .65rem }
+  fieldset { width: 100% }
+  .buttons { margin-top: 5px }
+  .choice { flex: 1; flex-direction: row; gap: 6px; padding: 0 6px; min-height: 42px }
+  .clock { margin-top: 12px }
+  .dates { margin-top: 3px }
+  #instant { font-size: 1rem }
+  figure { margin-top: 12px; padding-top: 13px }
+  .heading { margin-bottom: 9px }
+  .heading h2 { font-size: .9rem }
+  .heading span { font-size: .75rem }
+  .graph { margin-inline: 6px }
+  .plot { height: 124px }
+  .point { width: 11px; height: 11px }
+  .point span { font-size: .7rem; padding: 1px; bottom: 11px }
+  .point.low span { top: 11px }
+  #release-dates button { font-size: .7rem; white-space: normal; line-height: 1.12; width: 39px; min-width: 39px }
+  #release-dates { margin-top: -13px }
+  figcaption { margin-top: 4px; font-size: .76rem }
+  .result { padding: 15px 14px; gap: 12px 0 }
+  .result .label { font-size: .66rem; letter-spacing: .04em }
+  .rate { font-size: 2.72rem }
+  .rate.empty { font-size: 1.72rem }
+  .detail { font-size: .78rem }
+  #note { font-size: .83rem; line-height: 1.4 }
+  .sources { margin-top: 16px }
+  .sources summary { padding: 14px 0; font-size: .91rem }
+  th, td { padding: 7px 3px; font-size: .78rem }
+  .foot { flex-direction: column; align-items: flex-start; gap: 4px; font-size: .76rem }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="mast">
+    <div class="brand"><svg width="29" height="25" viewBox="0 0 29 25" fill="none" stroke="#006a58" stroke-width="2.6" aria-hidden="true"><path d="M1 20h8v-8h9V4h9"/><path d="M11 20h7v-8h9" opacity=".45"/></svg>Revision Index</div>
+    <a id="open-sources" href="#sources">Data &amp; method ↓</a>
+  </header>
+  <section class="intro">
+    <h1>GDP <i>in hindsight</i></h1>
+    <p>A quarter ends weeks before its first U.S. GDP estimate arrives. Move the clock to test for look-ahead bias.</p>
+  </section>
+  <noscript>Enable JavaScript to explore the seven GDP estimates stored in this file.</noscript>
+  <section class="board" aria-label="GDP release replay">
+    <div class="left">
+      <div class="controls">
+        <fieldset>
+          <legend class="label">Include quarters through</legend>
+          <div class="buttons">
+            <label class="choice"><input type="radio" name="cap" value="0"><b>Q1</b><span>Mar 31</span></label>
+            <label class="choice"><input type="radio" name="cap" value="1" checked><b>Q2</b><span>Jun 30</span></label>
+          </div>
+        </fieldset>
+        <div class="clock">
+          <label class="label" for="clock-slider">Known by</label>
+          <div class="dates">
+            <button id="previous" aria-label="Previous release checkpoint"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l-6 6 6 6"/></svg></button>
+            <time id="instant"><span id="day"></span><span id="seconds"></span></time>
+            <button id="next" aria-label="Next release checkpoint"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <figure aria-labelledby="chart-title">
+        <div class="heading"><h2 id="chart-title">Real GDP growth</h2><span>Quarterly, annualized</span></div>
+        <div class="graph">
+          <div class="plot" aria-hidden="true">
+            <svg class="step" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <defs><clipPath id="past"><rect id="mask" width="0" height="100"/></clipPath></defs>
+              <path id="upcoming"></path><path id="known" clip-path="url(#past)"></path>
+            </svg>
+            <div id="cursor"></div>
+            <div id="points"></div>
+          </div>
+          <input id="clock-slider" type="range" step="1" aria-describedby="note instructions">
+          <div id="release-dates" role="group" aria-label="Jump to a publication"></div>
+        </div>
+        <figcaption id="instructions">Drag the clock or tap a date. Use the arrows to step just before and exactly at each release.</figcaption>
+      </figure>
+    </div>
+    <section class="result" aria-live="polite" aria-atomic="true" aria-label="Selected revisions">
+      <div id="eligible" class="reading">
+        <h2 class="label">Available then</h2>
+        <div class="rate"></div>
+        <div class="detail"><span></span><a target="_blank" rel="noopener noreferrer"></a></div>
+      </div>
+      <div id="naive" class="reading">
+        <h2 class="label">Event time only</h2>
+        <div class="rate"></div>
+        <div class="detail"><span></span><a target="_blank" rel="noopener noreferrer"></a></div>
+      </div>
+      <p id="note"><strong></strong><span></span></p>
+    </section>
+  </section>
+  <details class="sources" id="sources">
+    <summary>Seven estimates across six releases</summary>
+    <div class="method">
+      <div>
+        <p>Each value measures the change in U.S. real GDP from the previous quarter, seasonally adjusted at an annual rate. The links open the original Bureau of Economic Analysis releases (PDF).</p>
+        <p>The event cutoff includes the last second of the selected quarter in UTC. The knowledge cutoff includes releases at the exact embargo time, assuming no ingestion delay. The event-only rule takes the last revision in this sample for the selected quarter, regardless of its release date.</p>
+        <p>The Rust index computed the matches at each boundary. The page replays those results offline. Rebuild from the repository with <code>python -m examples.vintages.snapshot</code>.</p>
+      </div>
+      <table>
+        <caption class="visually-hidden">US real GDP growth, 2025. Published at 12:30 UTC on each date.</caption>
+        <thead><tr><th>Quarter</th><th>Estimate</th><th>Growth</th><th>Release</th></tr></thead>
+        <tbody id="ledger"></tbody>
+      </table>
+    </div>
+  </details>
+  <footer class="foot"><span>Source · U.S. Bureau of Economic Analysis</span><span>2025 · All times in UTC</span></footer>
+</main>
+
+<!-- Regenerate with python -m examples.vintages.snapshot.
+     Run python -m examples.vintages.snapshot --check to verify the fixture.
+     For a browser smoke test, see examples/vintages/check_replay.cjs. -->
+<script id="snapshot" type="application/json">
+{
+  "rows": [
+    {
+      "quarter": "2025Q1",
+      "revision": 1,
+      "at": 1746016200,
+      "bp": -30,
+      "source": "https://www.bea.gov/sites/default/files/2025-04/gdp1q25-adv.pdf"
+    },
+    {
+      "quarter": "2025Q1",
+      "revision": 2,
+      "at": 1748521800,
+      "bp": -20,
+      "source": "https://www.bea.gov/sites/default/files/2025-05/gdp1q25-2nd.pdf"
+    },
+    {
+      "quarter": "2025Q1",
+      "revision": 3,
+      "at": 1750941000,
+      "bp": -50,
+      "source": "https://www.bea.gov/sites/default/files/2025-06/gdp1q25-3rd.pdf"
+    },
+    {
+      "quarter": "2025Q2",
+      "revision": 1,
+      "at": 1753878600,
+      "bp": 300,
+      "source": "https://www.bea.gov/sites/default/files/2025-07/gdp2q25-adv.pdf"
+    },
+    {
+      "quarter": "2025Q2",
+      "revision": 2,
+      "at": 1756384200,
+      "bp": 330,
+      "source": "https://www.bea.gov/sites/default/files/2025-08/gdp2q25-2nd.pdf"
+    },
+    {
+      "quarter": "2025Q1",
+      "revision": 4,
+      "at": 1758803400,
+      "bp": -60,
+      "source": "https://www.bea.gov/sites/default/files/2025-09/gdp2q25-3rd.pdf"
+    },
+    {
+      "quarter": "2025Q2",
+      "revision": 3,
+      "at": 1758803400,
+      "bp": 380,
+      "source": "https://www.bea.gov/sites/default/files/2025-09/gdp2q25-3rd.pdf"
+    }
+  ],
+  "dates": [
+    1746016200,
+    1748521800,
+    1750941000,
+    1753878600,
+    1756384200,
+    1758803400
+  ],
+  "caps": [
+    {
+      "quarter": "2025Q1",
+      "end": 1743465599,
+      "picks": [
+        null,
+        0,
+        1,
+        2,
+        2,
+        2,
+        5
+      ],
+      "naive": 5
+    },
+    {
+      "quarter": "2025Q2",
+      "end": 1751327999,
+      "picks": [
+        null,
+        0,
+        1,
+        2,
+        3,
+        4,
+        6
+      ],
+      "naive": 6
+    }
+  ]
+}
+</script>
+<script>
+"use strict";
+const {rows, dates, caps} = JSON.parse(document.getElementById("snapshot").textContent);
+const $ = selector => document.querySelector(selector);
+const dateLabel = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
+const date = t => dateLabel.format(t * 1000).replace(" ", "\u00a0");
+const percent = bp => (bp >= 0 ? "+" : "−") + (Math.abs(bp) / 100).toFixed(1) + "%";
+const quarter = record => record.quarter.slice(-2);
+const stages = ["", "Advance", "Second", "Third", "Annual update"];
+const day = 86400;
+const start = dates[0] - 15 * day, stop = dates.at(-1) + 15 * day;
+const x = t => 100 * (t - start) / (stop - start);
+const checkpoints = [start, ...dates.flatMap(t => [t - 1, t]), stop];
+const slider = $("#clock-slider");
+slider.min = start;
+slider.max = stop;
+let instant = Date.parse("2025-07-15T12:30:00Z") / 1000;
+let cap = caps[Number($("input[name=cap]:checked").value)];
+caps.forEach((limit, i) => {
+  const label = document.querySelectorAll(".choice")[i];
+  label.querySelector("b").textContent = quarter(limit);
+  label.querySelector("span").textContent = date(limit.end);
+});
+
+function source(link, record) {
+  link.href = record.source;
+  link.textContent = date(record.at);
+  link.setAttribute("aria-label", quarter(record) + " " + stages[record.revision] +
+    " estimate, " + date(record.at) + " BEA release (PDF, opens in a new tab)");
+}
+const entries = rows.map(record => {
+  const row = $("#ledger").insertRow();
+  for (const value of [quarter(record), stages[record.revision], percent(record.bp)]) {
+    row.insertCell().textContent = value;
+  }
+  const link = row.insertCell().appendChild(document.createElement("a"));
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  source(link, record);
+  return row;
+});
+const buttons = dates.map(t => {
+  const button = document.createElement("button");
+  button.style.left = x(t) + "%";
+  button.textContent = dateLabel.format(t * 1000);
+  button.setAttribute("aria-label", "Show " + date(t) + " release at 12:30 UTC");
+  button.onclick = () => render(t);
+  $("#release-dates").append(button);
+  return button;
+});
+
+// The chart is the sequence of winning records, so releases that don't
+// affect the selected quarter have a date button but no new marker.
+function plotSteps() {
+  $("#points").replaceChildren();
+  let path = "";
+  const values = cap.picks.filter(i => i !== null).map(i => rows[i].bp);
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const marks = [];
+  dates.forEach((t, i) => {
+    const id = cap.picks[i + 1];
+    if (id === cap.picks[i]) return;
+    const bp = rows[id].bp;
+    const y = 27 + 46 * (hi - bp) / (hi - lo);
+    path += path ? " H" + x(t) + " V" + y : "M" + x(t) + " " + y;
+    const marker = document.createElement("div");
+    marker.className = cap === caps[0] && y > 50 ? "point low" : "point";
+    marker.dataset.release = t;
+    marker.style.left = x(t) + "%";
+    marker.style.top = y + "%";
+    marker.appendChild(document.createElement("span")).textContent = percent(bp);
+    $("#points").append(marker);
+    marks.push({marker, id, t});
+  });
+  $("#known").setAttribute("d", path + " H100");
+  $("#upcoming").setAttribute("d", path + " H100");
+  return marks;
+}
+let marks = plotSteps();
+
+function reading(container, record) {
+  const rate = container.querySelector(".rate");
+  rate.classList.toggle("empty", !record);
+  rate.textContent = record ? percent(record.bp) : "No match";
+  const link = container.querySelector("a");
+  link.hidden = !record;
+  if (record) source(link, record);
+  container.querySelector(".detail span").textContent = record
+    ? quarter(record) + " · Revision " + record.revision : "No release in sample";
+}
+
+function explain(chosen, naive) {
+  const first = rows.find(row => row.quarter === cap.quarter);
+  const later = date(naive.at);
+  if (!chosen) return ["No estimate yet.", "The first Q1 figure arrives on " + date(dates[0]) +
+    ". The event-only result already uses the " + later + " release."];
+  if (chosen === naive) return ["Both rules agree.", "The last " + quarter(naive) +
+    " revision in this sample is now public. Step back one second before its release to see the difference."];
+  if (chosen.quarter !== naive.quarter) {
+    return ["Wrong quarter.", "The first Q2 estimate arrives " + date(first.at) +
+      ". The event-only rule already uses the " + later + " revision."];
+  }
+  const change = naive.bp - chosen.bp;
+  return ["Future revision.", "The " + later + " update " + (change > 0 ? "raises " : "lowers ") +
+    quarter(chosen) + " growth by " + (Math.abs(change) / 100).toFixed(1) +
+    " percentage points from the estimate available here."];
+}
+
+let lastView = "";
+function render(t) {
+  instant = Math.max(start, Math.min(stop, Math.round(t)));
+  slider.value = instant;
+  const iso = new Date(instant * 1000).toISOString();
+  $("#instant").dateTime = iso;
+  $("#day").textContent = date(instant) + ", 2025";
+  $("#seconds").textContent = iso.slice(11, 19) + " UTC";
+  slider.setAttribute("aria-valuetext", $("#day").textContent + " " + $("#seconds").textContent);
+  $("#previous").disabled = instant === start;
+  $("#next").disabled = instant === stop;
+  $(".graph").style.setProperty("--position", x(instant) + "%");
+  $("#mask").setAttribute("width", x(instant));
+  buttons.forEach((b, i) => b.setAttribute("aria-pressed", instant === dates[i]));
+
+  const finished = dates.filter(t => t <= instant).length;
+  const view = cap.quarter + finished;
+  if (view === lastView) return;
+  lastView = view;
+  const selected = cap.picks[finished];
+  const chosen = rows[selected], naive = rows[cap.naive];
+  for (const {marker, id, t} of marks) {
+    marker.classList.toggle("future", t > instant);
+    marker.classList.toggle("winner", id === selected);
+    marker.classList.toggle("leak", id === cap.naive && id !== selected);
+  }
+  entries.forEach((row, id) => row.classList.toggle("selected", id === selected));
+  reading($("#eligible"), chosen);
+  reading($("#naive"), naive);
+  $("#naive").classList.toggle("later", chosen !== naive);
+  $("#note").classList.toggle("leak", chosen !== naive);
+  const [title, text] = explain(chosen, naive);
+  $("#note strong").textContent = title;
+  $("#note span").textContent = " " + text;
+}
+
+document.querySelectorAll("input[name=cap]").forEach(radio => {
+  radio.onchange = () => {
+    cap = caps[Number(radio.value)];
+    marks = plotSteps();
+    render(instant);
+  };
+});
+$("#previous").onclick = () => render([...checkpoints].reverse().find(t => t < instant) ?? start);
+$("#next").onclick = () => render(checkpoints.find(t => t > instant) ?? stop);
+slider.oninput = () => render(slider.valueAsNumber);
+slider.onkeydown = event => {
+  if (event.key === "PageUp" || event.key === "PageDown") {
+    event.preventDefault();
+    render(instant + (event.key === "PageUp" ? day : -day));
+  }
+};
+const plot = $(".plot");
+function scrub(event) {
+  const box = plot.getBoundingClientRect();
+  render(start + (event.clientX - box.left) / box.width * (stop - start));
+}
+plot.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  plot.setPointerCapture(event.pointerId);
+  const marker = event.target.closest(".point");
+  if (marker) render(Number(marker.dataset.release));
+  else scrub(event);
+};
+plot.onpointermove = event => { if (plot.hasPointerCapture(event.pointerId)) scrub(event); };
+$("#open-sources").onclick = () => { $("#sources").open = true; };
+render(instant);
+</script>
+</body>
+</html>
