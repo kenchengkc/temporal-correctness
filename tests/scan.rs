@@ -256,3 +256,40 @@ fn varying_batch_widths_match_full_sort_and_interval_tree() {
         }
     }
 }
+
+#[test]
+fn every_cutoff_slice_across_two_tiles_and_a_tail_preserves_addition_order() {
+    // Each interval selects one contiguous slice after sorting the queries.
+    // Multiplication by seven permutes the 17 inputs so output order also matters.
+    let times: Vec<_> = (0..17).map(|i| (i * 7) % 17).collect();
+    let queries: Vec<_> = times.iter().map(|&t| [1.0, 1.0, 1.0, t as f32]).collect();
+    let mut scan = Scanner::new(&queries, &times, 4, usize::MAX).unwrap();
+    drop(queries);
+    let mut row = 0;
+    for first in 0..17 {
+        for last in first..17 {
+            // (large + 1) - large rounds to zero, whereas (large - large)
+            // + 1 is one. Reassociation would change the exact result.
+            let vector = [1.0e25, 1.0, -1.0e25, 1.0];
+            scan.push(&[Window {
+                row,
+                rank: row,
+                first,
+                last,
+                vector: &vector,
+            }])
+            .unwrap();
+            row += 1;
+        }
+    }
+    for (tick, (visible, hits)) in times.into_iter().zip(scan.results()) {
+        let combinations = (tick + 1) * (17 - tick);
+        assert_eq!(visible, combinations as usize);
+        assert_eq!(hits.len(), visible);
+        assert!(
+            hits.iter()
+                .all(|h| h.score.to_bits() == (tick as f64).to_bits())
+        );
+        assert!(hits.windows(2).all(|pair| pair[0].row < pair[1].row));
+    }
+}
