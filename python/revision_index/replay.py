@@ -321,6 +321,18 @@ def summarize(report: Report) -> dict[str, int]:
 
 def summarize_results(rows: Iterable[Result]) -> dict[str, int]:
     """Accumulate the same counts from a stream, retaining one result at a time."""
+    it = iter(rows)
+    first = next(it, None)
+    if first is None:
+        raise ValueError("expected at least one result")
+    totals = _empty_counts("observed" in first)
+    _accumulate(totals, first)
+    for row in it:
+        _accumulate(totals, row)
+    return totals
+
+
+def _empty_counts(observed: bool) -> dict[str, int]:
     totals = dict.fromkeys(
         (
             "queries",
@@ -338,48 +350,48 @@ def summarize_results(rows: Iterable[Result]) -> dict[str, int]:
         ),
         0,
     )
-    for q in rows:
-        if totals["queries"] == 0 and "observed" in q:
-            totals.update(
-                observed_hits=0,
-                observed_invalid=0,
-                observed_unknown=0,
-                observed_overlap=0,
-                observed_target_hits=0,
-            )
-        if ("observed" in q) != ("observed_hits" in totals):
-            raise ValueError("inconsistent observed trace coverage")
-        totals["queries"] += 1
-        totals["eligible_queries"] += bool(q["eligible"])
-        totals["latest_hits"] += len(q["latest"])
-        totals["as_of_hits"] += len(q["as_of"])
-        totals["filtered_hits"] += len(q["filtered"])
-        invalid = len(q["latest"]) - len(q["filtered"])
-        totals["latest_invalid"] += invalid
-        totals["latest_queries_with_invalid_hits"] += invalid > 0
-        target = set(q["eligible"])
-        expected = {(h["id"], h["revision"]) for h in q["as_of"]}
-        expected_ids = {h["id"] for h in q["as_of"]}
-        totals["latest_id_overlap"] += sum(h["id"] in expected_ids for h in q["latest"])
-        totals["latest_changed_rankings"] += [
-            (h["id"], h["revision"]) for h in q["latest"]
-        ] != [(h["id"], h["revision"]) for h in q["as_of"]]
-        totals["as_of_target_hits"] += any(h["id"] in target for h in q["as_of"])
-        for name, hits in [("filtered", q["filtered"]), ("observed", q.get("observed"))]:
-            if hits is None:
-                continue
-            visible = [h for h in hits if h["status"] == "visible"]
-            totals[name + "_overlap"] += len(
-                expected.intersection((h["id"], h["revision"]) for h in visible)
-            )
-            totals[name + "_target_hits"] += any(h["id"] in target for h in visible)
-            if name == "observed":
-                totals["observed_hits"] += len(hits)
-                totals["observed_invalid"] += len(hits) - len(visible)
-                totals["observed_unknown"] += sum(h["status"] == "unknown" for h in hits)
-    if totals["queries"] == 0:
-        raise ValueError("expected at least one result")
+    if observed:
+        totals.update(
+            observed_hits=0,
+            observed_invalid=0,
+            observed_unknown=0,
+            observed_overlap=0,
+            observed_target_hits=0,
+        )
     return totals
+
+
+def _accumulate(totals: dict[str, int], q: Result) -> None:
+    if ("observed" in q) != ("observed_hits" in totals):
+        raise ValueError("inconsistent observed trace coverage")
+    totals["queries"] += 1
+    totals["eligible_queries"] += bool(q["eligible"])
+    totals["latest_hits"] += len(q["latest"])
+    totals["as_of_hits"] += len(q["as_of"])
+    totals["filtered_hits"] += len(q["filtered"])
+    invalid = len(q["latest"]) - len(q["filtered"])
+    totals["latest_invalid"] += invalid
+    totals["latest_queries_with_invalid_hits"] += invalid > 0
+    target = set(q["eligible"])
+    expected = {(h["id"], h["revision"]) for h in q["as_of"]}
+    expected_ids = {h["id"] for h in q["as_of"]}
+    totals["latest_id_overlap"] += sum(h["id"] in expected_ids for h in q["latest"])
+    totals["latest_changed_rankings"] += [(h["id"], h["revision"]) for h in q["latest"]] != [
+        (h["id"], h["revision"]) for h in q["as_of"]
+    ]
+    totals["as_of_target_hits"] += any(h["id"] in target for h in q["as_of"])
+    for name, hits in [("filtered", q["filtered"]), ("observed", q.get("observed"))]:
+        if hits is None:
+            continue
+        visible = [h for h in hits if h["status"] == "visible"]
+        totals[name + "_overlap"] += len(
+            expected.intersection((h["id"], h["revision"]) for h in visible)
+        )
+        totals[name + "_target_hits"] += any(h["id"] in target for h in visible)
+        if name == "observed":
+            totals["observed_hits"] += len(hits)
+            totals["observed_invalid"] += len(hits) - len(visible)
+            totals["observed_unknown"] += sum(h["status"] == "unknown" for h in hits)
 
 
 def render_html(report: Report) -> str:

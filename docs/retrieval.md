@@ -34,14 +34,15 @@ rows alone misses this error.
 | Interactive inspection of a small run | `--html FILE` and optionally `--out FILE` |
 | Summary counts only | Omit all output paths |
 | One result per query with bounded buffering | `--jsonl FILE --batch-size 128` |
+| Check quality separately for each release | [`--by-time FILE` and `--min-bucket-recall`](#diagnose-a-single-bad-release) |
 | Corpus larger than RAM | Build a [disk archive](archive.md) and use `--archive` |
 | Check the full archive before replay | `--archive --verify` |
 | Read [Parquet](parquet.md) questions and any unarchived documents | `--parquet` |
 
 Summary and JSON Lines modes consume batches in order and store query IDs
 and recorded hits on disk. A query with an explicit empty hit list is valid.
-Omitting the query's row from a supplied trace is an input error. Full
-report outputs and JSON Lines cannot be combined.
+Omitting the query's row from a supplied trace is an input error. Choose one output mode per run. Full JSON and HTML reports can be written
+together.
 
 ## Input contract
 
@@ -119,6 +120,48 @@ little evidence, also set `--min-recall` in [0, 1]. It requires a positive
 total number of expected hits. For approximate indexes, calibrate the
 threshold on clean data with the same scoring function. A trace with
 perfect set recall can still rank those hits in a different order.
+
+## Diagnose a single bad release
+
+A healthy overall score can hide a failed ingestion batch. The
+[Faiss example](../examples/sklearn_history/FAISS.md#a-delayed-embedding-batch)
+demonstrates this with a delayed release. Use
+`--by-time` to write one JSON object per occupied cutoff, in ascending
+time order. Unlike the per-query report, this file omits prompts and
+document IDs. Each row includes the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `first`, `last` | Inclusive time bounds as decimal strings |
+| `counts` | The usual summary counts restricted to this interval |
+| `latest_status` | Hit counts for visible, future, deleted, superseded and unknown evidence |
+| `observed_status` | The same breakdown for a supplied run, omitted otherwise |
+
+By default two questions share a bucket only when their cutoffs are
+equal. Use `--bucket-ticks N` to group N ticks at a time starting at
+multiples of N. For Unix seconds, 86,400 gives UTC days. Tick −1 belongs
+to the interval ending at −1. Extreme buckets are clipped to signed
+64-bit bounds. Empty intervals are omitted.
+
+```sh
+d=examples/retrieval
+revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --run "$d/run.jsonl" --by-time periods.jsonl --min-bucket-recall 0.95
+```
+
+Overall counts still go to stdout. For each interval, recall equals
+`observed_overlap / as_of_hits`. A bucket below the threshold fails
+the run with exit 1 and preserves the diagnostics. If any occupied
+interval has no expected hits, the threshold is undefined. In that case
+the command exits 2 without creating a file. Omit the threshold to
+inspect such buckets. Invalid hits always fail the run. Choose the
+threshold and interval size with the number of expected hits in mind.
+A single miss can dominate an interval with few questions.
+
+In Python, pass a stream of results to
+`revision_index.buckets.summarize_by_time(rows, bucket_ticks=86400)`.
+This consumes the input before yielding. It caches up to 256 summaries
+and uses a SQLite temporary table to combine interleaved time periods.
 
 ## Reading the counts
 

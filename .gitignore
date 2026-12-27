@@ -22,3 +22,4 @@ __pycache__/
 /docs.parquet
 /queries.parquet
 /.disk-bench-*/
+/periods.jsonl

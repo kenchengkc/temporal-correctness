@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sqlite3
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, closing
 from itertools import chain
@@ -13,6 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ._jsonl import _object, _rows
+from .buckets import summarize_by_time
 from .disk import DiskIndex
 from .replay import (
     Query,
@@ -71,6 +73,26 @@ def _save_rows(path: Path, rows: Iterable[Result]) -> Iterator[Result]:
             yield row
 
 
+def _save_buckets(
+    path: Path, rows: Iterable[Result], width: int, minimum: float | None
+) -> tuple[dict[str, int], bool]:
+    totals: Counter[str] = Counter()
+    failed = False
+    with path.open("x", encoding="utf-8") as f:
+        for bucket in summarize_by_time(rows, bucket_ticks=width):
+            counts = bucket["counts"]
+            totals.update(counts)
+            if minimum is not None:
+                if not counts["as_of_hits"]:
+                    raise ValueError(
+                        f"recall undefined in bucket starting at {bucket['first']}"
+                    )
+                if counts["observed_overlap"] / counts["as_of_hits"] < minimum:
+                    failed = True
+            print(json.dumps(bucket, sort_keys=True, separators=(",", ":")), file=f)
+    return dict(totals), failed
+
+
 def _write(outputs: list[tuple[Path, str]]) -> None:
     # Open both files exclusively before writing any data. A failed second
     # open must not leave the first file behind or overwrite an old report.
@@ -104,6 +126,17 @@ def main() -> int:
     parser.add_argument(
         "--jsonl", type=Path, help="stream one result per line instead of a full report"
     )
+    parser.add_argument(
+        "--by-time", type=Path, help="write chronological JSONL counts by cutoff"
+    )
+    parser.add_argument(
+        "--bucket-ticks", type=int, help="group this many ticks per time bucket (default 1)"
+    )
+    parser.add_argument(
+        "--min-bucket-recall",
+        type=float,
+        help="require this exact-set recall in every occupied bucket",
+    )
     parser.add_argument("queries", type=Path, help="historical queries in JSONL or Parquet")
     parser.add_argument(
         "--run", type=Path, help="check an observed run, fail on invalid hits"
@@ -125,12 +158,21 @@ def main() -> int:
             parser.error("--min-recall requires --run and a value in [0, 1]")
     if args.verify and not args.archive:
         parser.error("--verify requires --archive")
-    if args.jsonl and (args.html or args.out):
-        parser.error("choose --jsonl or full report outputs")
+    outputs_requested = (args.jsonl, args.by_time, args.html or args.out)
+    if sum(bool(path) for path in outputs_requested) > 1:
+        parser.error("choose --jsonl, --by-time or full report outputs")
+    if args.bucket_ticks is not None and (not args.by_time or args.bucket_ticks < 1):
+        parser.error("--bucket-ticks requires --by-time and a positive width")
+    if args.min_bucket_recall is not None and (
+        not args.by_time or not args.run or not 0 <= args.min_bucket_recall <= 1
+    ):
+        parser.error("--min-bucket-recall requires --by-time, --run and a value in [0, 1]")
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
     try:
-        paths = [p for p in (args.html, args.out, args.jsonl) if p]
+        stream_path = args.jsonl or args.by_time
+        failed_bucket = False
+        paths = [p for p in (args.html, args.out, stream_path) if p]
         if len(set(paths)) != len(paths):
             raise ValueError("output paths must differ")
         for path in paths:
@@ -190,22 +232,28 @@ def main() -> int:
                 results = iter_replay(
                     index, queries, k=args.k, observed=trace, batch_size=args.batch_size
                 )
-                if args.jsonl:
+                if stream_path:
                     tmp = resources.enter_context(
-                        TemporaryDirectory(dir=args.jsonl.parent, prefix=".revision-report-")
+                        TemporaryDirectory(dir=stream_path.parent, prefix=".revision-report-")
                     )
                     stage = Path(tmp) / "rows"
-                    results = _save_rows(stage, results)
-                totals = summarize_results(results)
+                if args.by_time:
+                    totals, failed_bucket = _save_buckets(
+                        stage, results, args.bucket_ticks or 1, args.min_bucket_recall
+                    )
+                else:
+                    if args.jsonl:
+                        results = _save_rows(stage, results)
+                    totals = summarize_results(results)
             required = totals["as_of_hits"]
             if args.min_recall is not None and not required:
                 raise ValueError("recall undefined with no expected hits")
-            if args.jsonl:
-                os.link(stage, args.jsonl)
+            if stream_path:
+                os.link(stage, stream_path)
             else:
                 _write(outputs)
         print(json.dumps(totals, sort_keys=True))
-        if totals.get("observed_invalid"):
+        if failed_bucket or totals.get("observed_invalid"):
             return 1
         if (
             args.min_recall is not None
