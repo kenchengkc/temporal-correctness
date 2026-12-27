@@ -5,6 +5,41 @@ required to build and query the same revision history in memory and on
 disk. An independent NumPy scan checks the ordered top ten at every
 cutoff, including the original row position and score of each result.
 
+## CPU measurements
+
+[Raw samples and checksums](disk-results.jsonl) from
+[783eb18](https://github.com/kenchengkc/temporal-correctness/commit/783eb1808d95dbdf46dbac5824b761fb9b9dab4a)
+on a shared Linux x86-64 VM. The column headings give the number of
+probes sharing a scan. All three search columns time **64 questions**
+and show the median elapsed milliseconds of five repeats. Input
+generation and construction are separate. The final row skips the
+in-memory baseline.
+
+| Shape | Input rows | In memory, ms | Disk ×16, ms | Disk ×64, ms | Build on disk, s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small | 8,192 | 48.6 | 108.7 | 31.3 | 0.41 |
+| Medium | 32,768 | 238.7 | 289.5 | 99.8 | 0.87 |
+| Large | 131,072 | 809.1 | 1,752.9 | 554.5 | 3.65 |
+| Skew | 131,072 | 464.6 | 1,399.4 | 407.2 | 5.88 |
+| Archive | 1,048,576 | — | 14,245.5 | 5,331.4 | 45.99 |
+
+| Shape | In memory peak, MiB | Disk build peak, MiB | Disk ×16 peak, MiB | Disk ×64 peak, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Small | 68.5 | 46.5 | 43.7 | 43.8 |
+| Medium | 178.7 | 46.3 | 43.8 | 43.8 |
+| Large | 619.8 | 51.9 | 43.7 | 43.8 |
+| Skew | 624.1 | 51.4 | 43.7 | 43.9 |
+| Archive | — | 65.9 | 43.8 | 44.0 |
+
+The larger batch makes one pass instead of four, and the Rust scanner
+can [score adjacent queries together](scan.md). The in-memory reader
+uses a different algorithm and can skip most of a deep history on a
+single probe. The timings compare complete paths, so they cannot isolate
+the effect of storage alone. Concurrent verification workers, scheduler
+load and OS file caching varied during this sweep. Every shape produced
+the same ordered answer digest and three visibility counts as its
+independent reference. No latency threshold is enforced in CI.
+
 ## Reproduce
 
 Use a release build of the extension. From the repository root in a
@@ -100,6 +135,10 @@ size.
   generator, index and transient buffers. File pages cached separately
   by the OS are outside the process figure. A new worker does not imply
   cold storage. The driver leaves the filesystem cache intact.
+- **Verify** is optional. With `--verify` the driver opens the finished
+  archive in another worker after the last search and checks integrity,
+  source rows and every window. It also compares the fingerprint against
+  the builder's. Timing includes opening the reader.
 - **Limit** applies a hard Linux `RLIMIT_AS` in MiB to each disk worker
   before importing NumPy and the extension. The limit bounds process
   virtual address space, a different quantity from peak resident memory.

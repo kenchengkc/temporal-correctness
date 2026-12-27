@@ -6,6 +6,22 @@ process. An analytic reference checks all 17 summary counters and the
 exit code. The optional row check also validates each ordered result,
 including release time, evidence status, exact score and target identity.
 
+## One million questions
+
+The [measured run](trace-million.json) used
+[783eb18](https://github.com/kenchengkc/temporal-correctness/commit/783eb1808d95dbdf46dbac5824b761fb9b9dab4a)
+on a shared Linux x86-64 VM with CPython 3.12.16. All 1,000,000 JSON
+Lines results and all 17 counters agreed with the independent reference.
+The CLI read 890,664,128 bytes, wrote 412,050,000 bytes and took 716.23
+seconds with **24.7 MiB peak RSS** under a 128 MiB address-space limit.
+Timing includes writing the output. Other CPU workers were active.
+
+The audit correctly exited 1. Of the 900,000 reported hits, 200,000
+were invalid and 100,000 were visible but wrong. Of the 1,000,000
+expected hits, 600,000 were recovered. The benchmark exited 0 after
+checking those results. It used the in-memory index on a deliberately
+small 1,536-row corpus to isolate the effect of scaling the trace.
+
 ## Reproduce
 
 Use Python 3.11+ and a release build of the extension. The benchmark uses
