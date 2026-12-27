@@ -42,7 +42,7 @@ result = historical_join(CORRECTION, "ABC", at(5))  # 16:05 UTC
 print(result.match)  # Match(event_id='E1', revision=1, value=101)
 ```
 
-[The scan](temporal_correctness.py) applies three rules.
+[The scan](python/temporal_correctness/__init__.py) applies three rules.
 
 1. Keep the requested entity's rows with both times at or before the cutoff.
    Exclude rows with unknown availability and report their
