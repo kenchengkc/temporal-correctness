@@ -25,7 +25,7 @@ from revision_index.replay import (
 from revision_index.retrieval import Document, VectorIndex
 
 MIN, MAX = -(2**63), 2**63 - 1
-FIXTURES = Path(__file__).resolve().parents[1] / "examples/retrieval"
+FIXTURES = Path(__file__).resolve().parents[2] / "examples/retrieval"
 DOCS, QS, TRACE = (
     FIXTURES / name for name in ("documents.jsonl", "queries.jsonl", "run.jsonl")
 )

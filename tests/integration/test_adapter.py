@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
+import numpy as np
 import polars as pl
 import pytest
 from revision_index import History, Revision, Timeline, Timestamp
@@ -151,7 +152,6 @@ def test_refuse_ambiguous_frames() -> None:
 
 
 def test_source_buffers_cannot_rewrite_the_past() -> None:
-    np = pytest.importorskip("numpy")
     events = np.array([1, 2, 3], dtype=np.int64)
     available = events.copy()
     values = events * 10

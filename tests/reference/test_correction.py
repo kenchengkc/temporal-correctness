@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "replay.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "replay.py"
 
 
 class ReplayTests(unittest.TestCase):

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1] / "benchmarks"
+ROOT = Path(__file__).resolve().parents[1] / "fixtures"
 SHARD = 1 << 20
 # Five distinct cutoffs. Some are tested with multiple scoring directions.
 CUTOFFS = [-2] + [-1] * 3 + [0] * 3 + [1] * 3 + [2] * 2

@@ -19,20 +19,24 @@ Filtering today's results for the earlier query would miss the guide.
 ```python
 import polars as pl
 
-pl.DataFrame({
-    "id": ["guide", "faq", "guide"],
-    "revision": [1, 1, 2],
-    "available_at": [1, 2, 4],
-    "vector": pl.Series([[1, 0], [0, 1], None], dtype=pl.List(pl.Float32)),
-    "language": ["en", "en", "en"],
-}).write_parquet("docs.parquet")
+pl.DataFrame(
+    {
+        "id": ["guide", "faq", "guide"],
+        "revision": [1, 1, 2],
+        "available_at": [1, 2, 4],
+        "vector": pl.Series([[1, 0], [0, 1], None], dtype=pl.List(pl.Float32)),
+        "language": ["en", "en", "en"],
+    }
+).write_parquet("docs.parquet")
 
-pl.DataFrame({
-    "id": ["before", "after"],
-    "cutoff": [3, 4],
-    "vector": pl.Series([[1, 0], [1, 0]], dtype=pl.Array(pl.Float32, 2)),
-    "relevant": [["guide"], ["faq"]],
-}).write_parquet("queries.parquet")
+pl.DataFrame(
+    {
+        "id": ["before", "after"],
+        "cutoff": [3, 4],
+        "vector": pl.Series([[1, 0], [1, 0]], dtype=pl.Array(pl.Float32, 2)),
+        "relevant": [["guide"], ["faq"]],
+    }
+).write_parquet("queries.parquet")
 ```
 
 Choose new paths for the archive and results.

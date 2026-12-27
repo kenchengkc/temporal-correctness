@@ -16,7 +16,7 @@ from revision_index.disk import ArchiveError, DiskIndex
 from revision_index.replay import Query, iter_replay, replay, summarize, summarize_results
 from revision_index.retrieval import Document, VectorIndex
 
-FIXTURES = Path(__file__).resolve().parents[1] / "examples/retrieval"
+FIXTURES = Path(__file__).resolve().parents[2] / "examples/retrieval"
 DOCS = FIXTURES / "documents.jsonl"
 QS = FIXTURES / "queries.jsonl"
 TRACE = FIXTURES / "run.jsonl"

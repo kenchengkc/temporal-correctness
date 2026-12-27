@@ -3,19 +3,20 @@
 import json
 from pathlib import Path
 
-from revision_index.replay import Report, render_html, summarize
+from revision_index.replay import render_html, summarize
 
 from examples.sklearn_history.corpus import sources
+from examples.sklearn_history.report import load_report
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 STUDY = ROOT / "examples/sklearn_history"
 
 
 def test_published_report_matches_template_panel_and_measurements() -> None:
-    page = (ROOT / "docs/retrieval.html").read_text("utf-8")
+    data = load_report()
+    page = render_html(data)
     raw = page.split('<script type="application/json" id="report">')[1].split("</script>")[0]
-    data: Report = json.loads(raw)
-    assert render_html(data) == page
+    assert json.loads(raw) == data
     assert '"vector":' not in raw
     results = json.loads((STUDY / "results.json").read_bytes())
     assert data["k"] == results["k"]
@@ -43,9 +44,7 @@ def test_delayed_batch_matches_historical_ranking_prefixes() -> None:
     # The delayed index resolves all current metadata and withholds the
     # last release's vectors. Removing those hits from a reference top five
     # must leave an ordered prefix, irrespective of what fills the tail.
-    page = (ROOT / "docs/retrieval.html").read_text("utf-8")
-    raw = page.split('<script type="application/json" id="report">')[1].split("</script>")[0]
-    report: Report = json.loads(raw)
+    report = load_report()
     releases = sources()
     late_tick = releases[-1].available_at
     trace = [json.loads(x) for x in (STUDY / "delayed.jsonl").read_bytes().splitlines()]

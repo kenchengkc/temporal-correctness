@@ -1,0 +1,35 @@
+# Run in an activated environment with the dev extra installed.
+.PHONY: test check lint-rust lint-python smoke
+
+test:
+	cargo test --locked
+	maturin develop --locked
+	python -m pytest -q
+
+check: test lint-rust lint-python
+	$(MAKE) smoke
+
+lint-rust:
+	cargo fmt --all --check
+	cargo clippy --locked --workspace --all-targets -- -D warnings
+
+lint-python:
+	ruff check .
+	ruff format --check .
+	python -m mypy --strict python tests checks benchmarks examples replay.py
+
+# Exercise the installed package, including in CI where tests run against a wheel.
+smoke:
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	d=examples/retrieval; \
+	revision-replay "$$d/documents.jsonl" "$$d/queries.jsonl" -k 2 \
+	  --run "$$d/run.jsonl" --min-recall 1 --html "$$work/report.html"; \
+	revision-archive build "$$d/documents.jsonl" "$$work/demo.ri" --dimension 2; \
+	revision-replay "$$work/demo.ri" "$$d/queries.jsonl" --archive --verify --batch-size 2 \
+	  -k 2 --run "$$d/run.jsonl" --min-recall 1 --jsonl "$$work/rows.jsonl"
+	python -m checks.exhaustive_disk --slots 3 --group 73
+	python -m benchmarks.disk smoke --verify --repeats 1 --batches 16 64
+	python -m benchmarks.trace --check-rows
+	python -m examples.vintages --all-orders
+	python -m examples.vintages.snapshot --check
+	python -m benchmarks.compare smoke --repeats 1

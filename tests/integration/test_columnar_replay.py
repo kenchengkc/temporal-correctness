@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
-import pytest
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 WIDTH = 384
 PER_BUCKET = 10
@@ -16,8 +17,6 @@ RELEASES = 4
 
 
 def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
-    pa = pytest.importorskip("pyarrow")
-    pq = pytest.importorskip("pyarrow.parquet")
     per_release = int(os.getenv("BUCKETS_PER_RELEASE", "3"))
     assert per_release > 0
     buckets = RELEASES * per_release

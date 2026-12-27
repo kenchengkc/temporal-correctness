@@ -65,5 +65,5 @@ time and space per query.
 
 For valid histories, changing rows that remain unavailable at the cutoff,
 changing another entity, or shuffling the input must preserve the selected
-row. [The tests](../tests/test_reference.py) check event ID, revision and value,
+row. [The tests](../tests/reference/test_reference.py) check event ID, revision and value,
 including cases where different rows carry the same value.

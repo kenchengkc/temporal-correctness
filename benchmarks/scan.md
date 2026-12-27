@@ -19,7 +19,7 @@ The table shows selected median elapsed milliseconds from seven alternating
 pairs. Each input has 8,192 windows and 384 coordinates. A paired batch of
 128 probes uses 64 distinct vectors at historical and final cutoffs.
 Wins count pairs where the tiled run completed sooner. The
-[raw CSV](scan.csv) includes every width and both binaries.
+[raw CSV](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/scan.csv) includes every width and both binaries.
 
 | Revisions per ID | Workload | Probes | Visible pairs | Scalar ms | Tiled ms | Tiled wins |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -53,7 +53,7 @@ see a window. An invalid vector can cost a second pass.
 | 4 | Paired | 128 | 30.235 | 24.078 | 6 / 9 |
 | 64 | Paired | 256 | 8.175 | 16.346 | 2 / 9 |
 
-[All nine pairs](validation.csv) were taken on a shared VM during
+[All nine pairs](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/validation.csv) were taken on a shared VM during
 concurrent verification jobs. Wall times vary considerably between
 pairs. The clearest improvements are in narrow scans. The last row
 shows a regression in this sample. Treat both experiments as local

@@ -9,13 +9,13 @@ was **−0.5% for Q1**. A table deduplicated to its final sampled revisions
 and joined on quarter end gives **+3.8% for Q2**. That figure came out
 on September 25. Both values are real. Only the first was available in July.
 
-[![Interactive replay comparing the available GDP estimate with the future revision](replay.png)](replay.html)
+[![Interactive replay comparing the available GDP estimate with the future revision](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/fc2773da53807576685d823663dff9adf132b0e6/docs/replay.png)](replay.html)
 
 [Download the offline replay](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/replay.html)
 and open it in a browser. Move the publication clock by a second across
 the September release, then switch quarters. [Data, sources and clock
 assumptions](../examples/vintages/README.md) · [Index design](design.md) ·
-[Measurements](../benchmarks/README.md) · [Audit a feature table](audit.md)
+[Measurements](../benchmarks/joins.md) · [Audit a feature table](audit.md)
 
 ## Try it
 
@@ -40,8 +40,10 @@ a failure minimizer. The Rust core has no runtime dependencies.
 ```python
 from revision_index import History, Revision, Timeline, Timestamp
 
+
 def t(seconds):
     return Timestamp(seconds, "s")
+
 
 rows = [
     Revision("X", "A", 1, t(10), t(12), 101),
@@ -93,14 +95,14 @@ rows. A clean table exits 0. [Input schemas and diagnostics](audit.md)
 On one Linux VM, grouping a million shuffled probes by entity and knowledge
 time reduced median Rust lookup time from **1,976 ms to 343 ms** on one
 heavily revised series. Both paths took about **285 ms** on sorted probes.
-These numbers exclude index construction. The [benchmark report](../benchmarks/README.md)
+These numbers exclude index construction. The [benchmark report](../benchmarks/joins.md)
 also measures setup, full Python batches, peak process memory and a case
 where replaying precomputed change points with Polars was fastest.
 
 ```sh
 cargo test --locked
 cargo run --release --example exhaustive -- 3 2
-python -m pip install '.[test,bench]'
+python -m pip install '.[test]'
 python -m pytest -q
 python -m examples.vintages --all-orders
 python -m benchmarks.compare smoke --repeats 1

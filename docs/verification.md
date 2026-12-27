@@ -11,17 +11,18 @@ that an upstream data feed or every possible program input is correct.
   source positions and scores against independent snapshot reconstruction.
   The suite also exercises numeric limits, simultaneous changes, concurrent
   readers and larger shuffled histories.
-- A separate [Hypothesis test](../checks/test_vectors.py) passed 100,000
+- A separate [Hypothesis test](../tests/integration/test_vectors.py) passed 100,000
   generated examples at [fcf7e8d](https://github.com/kenchengkc/temporal-correctness/commit/fcf7e8dc969afe0c04750c020fb05291b3979c96)
   with seed 20261227 on Linux x86-64, Python 3.12.16, NumPy 2.5.5
   and Hypothesis 6.179.0. Each uses nine query/time pairs.
   The Python oracle narrows values to binary32, accumulates products in order
   and sorts all winners. Reversals and scalar/batch comparisons are checks
   on the same examples. The count excludes 7,017 discarded draws.
-- The [trace tests](../checks/test_replay.py) check diagnosis, exit codes,
+- The [trace tests](../tests/integration/test_replay.py) check diagnosis, exit codes,
   output handling, 64-bit identifiers and HTML data escaping.
-  The [offline report test](../checks/test_report_snapshot.py) verifies
-  that the published report matches the template, questions and counts.
+  The [offline report test](../tests/integration/test_report_snapshot.py) verifies
+  that the saved rankings match the questions and counts and survive a
+  round trip through the current viewer.
 - For [the MiniLM experiment](../examples/sklearn_history/README.md), the
   NumPy scan checked 210 historical and 210 final-snapshot lists against
   Rust, including exact scores. Two runs in separate environments on the
@@ -35,14 +36,14 @@ following from the checkout.
 
 ```sh
 cargo test --locked --release --test retrieval
-VECTOR_CASES=100000 python -m pytest -q checks/test_vectors.py \
+VECTOR_CASES=100000 python -m pytest -q tests/integration/test_vectors.py \
   --hypothesis-seed 20261227 --hypothesis-show-statistics
 ```
 
 ## Archive verification
 
 At [8ac8678](https://github.com/kenchengkc/temporal-correctness/commit/8ac8678d65a6cf2832e508d23baac31237ea4767)
-the [randomized archive test](../checks/test_disk_oracle.py) built, closed
+the [randomized archive test](../tests/integration/test_disk_oracle.py) built, closed
 and reopened 100,000 databases. Each case probed 11 cutoffs against a
 direct Python search. The inputs include signed tick extremes, unsigned
 revision extremes, NUL bytes in IDs, combining characters, ties, unknown
@@ -50,13 +51,13 @@ availability and deletions. The comparison checks counts, ordering, row
 provenance and scores after narrowing each coordinate to binary32.
 
 ```sh
-DISK_SEED=20261227 DISK_CASES=100000 python -m pytest -q checks/test_disk_oracle.py
+DISK_SEED=20261227 DISK_CASES=100000 python -m pytest -q tests/integration/test_disk_oracle.py
 ```
 
-The [Parquet tests](../checks/test_parquet_stream.py) cover nullable vectors
-and mixed batch boundaries. The [archive and trace tests](../checks/test_archive_cli.py)
+The [Parquet tests](../tests/integration/test_parquet_stream.py) cover nullable vectors
+and mixed batch boundaries. The [archive and trace tests](../tests/integration/test_archive_cli.py)
 include late failures, damaged archives and output publication. The
-[time bucket checks](../checks/test_buckets.py) cover interleaved buckets
+[time bucket checks](../tests/integration/test_buckets.py) cover interleaved buckets
 that spill to disk, signed bounds and undefined recall. See the
 [large archive](../benchmarks/disk.md) and [million-query replay](../benchmarks/trace.md)
 for separate end-to-end tests.
@@ -79,7 +80,7 @@ visible count. The inputs are small dyadic fractions so all products and
 sums are exactly representable. This test focuses on visibility, ordering
 and identity. The randomized checks cover a wider range of coordinates.
 
-| Measurement | [Nine slots](../benchmarks/disk-exhaustive.jsonl) | [Eight slots](../benchmarks/disk-staged.jsonl) |
+| Measurement | [Nine slots](../tests/fixtures/disk-exhaustive.jsonl) | [Eight slots](../tests/fixtures/disk-staged.jsonl) |
 | --- | ---: | ---: |
 | Histories | 134,217,728 | 16,777,216 |
 | Input revision rows | 1,056,964,608 | 117,440,512 |
@@ -115,7 +116,7 @@ number of returned hits over all IDs for this probe is therefore
 (8ˢ − (8 − 2m)ˢ) / 2. Similarly, the number of input rows over all
 histories is 7s × 8ˢ⁻¹.
 
-An [offline test](../checks/test_disk_evidence.py) applies this counting
+An [offline test](../tests/integration/test_disk_evidence.py) applies this counting
 argument within each shard. It fixes the high octal digits, then counts
 all completions of the six low slots. It also checks continuity and the
 group and probe counts. The test runs in ordinary CI without regenerating
@@ -129,9 +130,10 @@ One shard can be reproduced by copying its `slots`, `group`, `start`
 and `end` values. The command below checks the first nine-slot shard.
 
 ```sh
+mkdir -p target/benchmarks
 python -m checks.exhaustive_disk --slots 9 --group 2048 \
-  --start 0 --end 1048576 > first.json
-head -n 1 benchmarks/disk-exhaustive.jsonl | cmp - first.json
+  --start 0 --end 1048576 > target/benchmarks/first.json
+head -n 1 tests/fixtures/disk-exhaustive.jsonl | cmp - target/benchmarks/first.json
 ```
 
 For both complete runs, use Bash from the repository root. Budget
@@ -147,7 +149,7 @@ for spec in '9 2048 disk-exhaustive' '8 16384 disk-staged'; do
     python -m checks.exhaustive_disk --slots "$slots" --group "$size" \
       --start "$i" --end "$((i + 1048576))"
   done > "$out/$name.jsonl"
-  cmp "$out/$name.jsonl" "benchmarks/$name.jsonl"
+  cmp "$out/$name.jsonl" "tests/fixtures/$name.jsonl"
 done
 ```
 
@@ -158,7 +160,7 @@ One release wheel built at
 ran on four CPython versions on Linux x86-64. Each environment built
 its own 1,048,576-row archive. All four environments then opened each
 file, ran full verification and answered the same 64 probes twice.
-[All 16 combinations](../benchmarks/portability.jsonl) matched the same
+[All 16 combinations](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/portability.jsonl) matched the same
 input fingerprint, three snapshot counts and independent NumPy ranking
 digest, including the exact binary64 scores of the 630 hits.
 
@@ -183,8 +185,9 @@ of free space and additional time for the larger workload.
 
 ```sh
 python -m checks.portability /path/to/first/python /path/to/second/python
+mkdir -p target/benchmarks
 python -m checks.portability --shape archive --directory .. \
-  /path/to/first/python /path/to/second/python > portability.jsonl
+  /path/to/first/python /path/to/second/python > target/benchmarks/portability.jsonl
 ```
 
 ## Feature joins on December 27, 2026
@@ -211,7 +214,7 @@ examples apiece. All **15,200,000** generated SQL probe comparisons
 agreed, counting each probe once. This excludes duplicate executions in
 the scalar and batch APIs, discarded draws, fixed test cases and reruns.
 Small generated cases exercise the scalar fallback. The Rust batch tests
-and [million-probe runs](../benchmarks/README.md) exercise regrouping.
+and [million-probe runs](../benchmarks/joins.md) exercise regrouping.
 
 To reproduce the extended run, use Rust 1.101.0, CPython 3.12.16, pytest
 9.2.0, Hypothesis 6.179.0, Polars 2.2.0 and DuckDB 2.0.1. From the root
@@ -224,7 +227,7 @@ target/release/examples/exhaustive 3 3
 target/release/examples/exhaustive 5 2 0 536870912
 target/release/examples/exhaustive 5 2 536870912 1073741824
 for seed in {2026122701..2026122720}; do
-  REVISION_CASES=10000 python -m pytest checks/test_oracles.py -q \
+  REVISION_CASES=10000 python -m pytest tests/integration/test_oracles.py -q \
     --hypothesis-seed "$seed" --hypothesis-show-statistics
 done
 ```
@@ -236,15 +239,15 @@ done
   takes the maximum live event. The two native indexes agree with it on
   shared cutoffs.
 - [DuckDB SQL](../checks/oracle.sql) ranks eligible rows in two windows.
-  [Generated histories](../checks/test_oracles.py) compare complete source
+  [Generated histories](../tests/integration/test_oracles.py) compare complete source
   positions on independent cutoffs, then reverse, duplicate and shift the
   input. Rejections from validation are tested separately.
 - [Native tests](../tests/index.rs) check structural sharing, extreme ticks,
   deletion and restoration, concurrent ownership, large batch scattering,
   absent entities and boundary lengths.
-- [Frame tests](../checks/test_adapter.py) check preservation of nanoseconds,
+- [Frame tests](../tests/integration/test_adapter.py) check preservation of nanoseconds,
   changes that clear a match, mutation of borrowed input buffers and matching
-  output from Polars. [Audit tests](../checks/test_audit.py) launch the CLI,
+  output from Polars. [Audit tests](../tests/integration/test_audit.py) launch the CLI,
   including clean, leaky and invalid-output cases.
 - The [GDP replay](../examples/vintages/README.md) runs without network access.
   It checks the original release order, every permutation and both sides of
@@ -275,7 +278,7 @@ arguments bound a half-open interval, allowing larger runs to be sharded.
 ## Extend the generated test
 
 ```sh
-REVISION_CASES=10000 python -m pytest checks/test_oracles.py -q \
+REVISION_CASES=10000 python -m pytest tests/integration/test_oracles.py -q \
   --hypothesis-seed 2026122701 --hypothesis-show-statistics
 ```
 

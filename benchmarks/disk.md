@@ -7,7 +7,7 @@ cutoff, including the original row position and score of each result.
 
 ## When the vectors exceed physical memory
 
-[Full run](oversize.jsonl) at
+[Full run](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/oversize.jsonl) at
 [8ac8678](https://github.com/kenchengkc/temporal-correctness/commit/8ac8678d65a6cf2832e508d23baac31237ea4767).
 The VM reported 9.73 GiB of physical RAM. The input included 11.08 GiB
 of 384-dimensional embeddings over 8,388,608 revisions of 2,097,152 IDs.
@@ -38,7 +38,7 @@ other correctness checks during the experiment.
 
 ### How much does the batch size matter?
 
-A [second full run](oversize-batches.jsonl) at
+A [second full run](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/oversize-batches.jsonl) at
 [fcf7e8d](https://github.com/kenchengkc/temporal-correctness/commit/fcf7e8dc969afe0c04750c020fb05291b3979c96)
 used the same inputs, per-process limit and verification step. We changed
 `--batches 64` to `--batches 16 64`. Both workers answered the same 64
@@ -58,7 +58,7 @@ the gain from a given batch size on a different machine.
 
 ## CPU measurements
 
-[Raw samples and checksums](disk-results.jsonl) from
+[Raw samples and checksums](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/disk-results.jsonl) from
 [783eb18](https://github.com/kenchengkc/temporal-correctness/commit/783eb1808d95dbdf46dbac5824b761fb9b9dab4a)
 on a shared Linux x86-64 VM. The column headings give the number of
 probes sharing a scan. All three search columns time **64 questions**
@@ -113,8 +113,9 @@ scan and skips the memory-intensive baseline. The driver writes JSON
 Lines, starting with interpreter, package, machine and workload metadata.
 
 ```sh
+mkdir -p target/benchmarks
 python -m benchmarks.disk small medium large skew archive \
-  --batches 16 64 --repeats 5 --limit 256 --directory .. > disk-results.jsonl
+  --batches 16 64 --repeats 5 --limit 256 --directory .. > target/benchmarks/disk-results.jsonl
 ```
 
 A separate, opt-in `oversize` case needs **at least 16 GiB free**
@@ -128,7 +129,7 @@ reference scan and for repeated full reads of the archive.
 (
   ulimit -v 262144
   python -m benchmarks.disk oversize --batches 64 --repeats 3 \
-    --verify --limit 256 --directory .. > oversize.jsonl
+    --verify --limit 256 --directory .. > target/benchmarks/oversize.jsonl
 )
 ```
 

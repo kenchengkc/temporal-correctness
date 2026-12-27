@@ -11,14 +11,14 @@ from typing import Any
 
 import numpy as np
 import polars as pl
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from revision_index.disk import DiskIndex
 from revision_index.parquet import documents, queries
 from revision_index.replay import Query, replay
 from revision_index.retrieval import MAX_TICK, MIN_TICK, Document, VectorIndex
 
-pa = pytest.importorskip("pyarrow")
-pq = pytest.importorskip("pyarrow.parquet")
 LAST = 2**64 - 1
 
 

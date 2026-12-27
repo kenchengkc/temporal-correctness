@@ -12,7 +12,9 @@ from revision_index import History, Timeline
 
 from temporal_correctness import Revision, Timestamp, historical_join
 
-SQL = Path(__file__).with_name("oracle.sql").read_text(encoding="utf-8")
+SQL = (Path(__file__).resolve().parents[2] / "checks" / "oracle.sql").read_text(
+    encoding="utf-8"
+)
 Probe = tuple[str, int, int]
 
 

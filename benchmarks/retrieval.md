@@ -44,7 +44,7 @@ effect.
 | 384 | 63 | 621.498 | 195.872 | 86.332 | 2.27× | 7/7 |
 | 768 | 63 | 410.719 | 353.824 | 138.274 | 2.56× | 7/7 |
 
-Inspect [all 84 timed pairs](retrieval.csv). This was a shared Linux
+Inspect [all 84 timed pairs](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/retrieval.csv). This was a shared Linux
 x86-64 VM with an AMD EPYC 9V74 virtual CPU, Rust 1.101.0 and release
 settings from Cargo.toml. Some samples had substantial scheduling noise.
 For example, the 128-wide single-revision tree ranged from 19.867 ms to
@@ -95,8 +95,9 @@ pinning.
 
 ```sh
 cargo build --locked --release --example retrieval_bench
-target/release/examples/retrieval_bench > primary.csv
-target/release/examples/retrieval_bench --adjacent > adjacent.csv
+mkdir -p target/benchmarks
+target/release/examples/retrieval_bench > target/benchmarks/primary.csv
+target/release/examples/retrieval_bench --adjacent > target/benchmarks/adjacent.csv
 ```
 
 The [benchmark source](../examples/retrieval_bench.rs) has no external

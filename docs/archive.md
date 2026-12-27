@@ -56,7 +56,7 @@ from revision_index.replay import Query, iter_replay, summarize_results
 from revision_index.retrieval import Document
 
 docs = [
-    Document("note", 2, 7, None),       # deleted at tick 7
+    Document("note", 2, 7, None),  # deleted at tick 7
     Document("note", 1, 3, [1, 0]),
     Document("guide", 1, 4, [0, 1]),
 ]

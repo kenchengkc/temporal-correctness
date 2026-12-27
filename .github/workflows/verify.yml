@@ -19,8 +19,7 @@ jobs:
         run: |
           rustup toolchain install 1.89.0 --profile minimal
           cargo +1.89.0 test --locked
-          cargo fmt --all --check
-          cargo clippy --locked --workspace --all-targets -- -D warnings
+          make lint-rust
           cargo test --locked --release
           cargo run --locked --release --example exhaustive -- 3 2
 
@@ -45,7 +44,7 @@ jobs:
       - name: Run the dependency-free reference
         run: python -m unittest
       - name: Build package and install test dependencies
-        run: python -m pip install '.[test,bench]' ${{ matrix.deps }}
+        run: python -m pip install '.[test]' ${{ matrix.deps }}
       - name: Import from the installed wheel
         working-directory: ${{ runner.temp }}
         run: |
@@ -56,23 +55,9 @@ jobs:
       - name: Verify joins, historical releases and benchmarks
         run: |
           python -m pytest -q
-          revision-replay examples/retrieval/documents.jsonl examples/retrieval/queries.jsonl \
-            -k 2 --run examples/retrieval/run.jsonl --min-recall 1 --html "${{ runner.temp }}/report.html"
-          d=examples/retrieval
-          work="${{ runner.temp }}"
-          revision-archive build "$d/documents.jsonl" "$work/demo.ri" --dimension 2
-          revision-replay "$work/demo.ri" "$d/queries.jsonl" --archive --verify --batch-size 2 \
-            -k 2 --run "$d/run.jsonl" --min-recall 1 --jsonl "$work/rows.jsonl"
-          python -m checks.exhaustive_disk --slots 3 --group 73
-          python -m benchmarks.disk smoke --verify --repeats 1 --batches 16 64
-          python -m benchmarks.trace --check-rows
-          python -m examples.vintages --all-orders
-          python -m examples.vintages.snapshot --check
-          python -m benchmarks.compare smoke --repeats 1
+          make smoke
       - name: Check source and public types
         if: matrix.python == '3.14'
         run: |
           python -m pip install ruff mypy
-          ruff check python checks benchmarks examples
-          ruff format --check python checks benchmarks examples
-          python -m mypy --strict python checks benchmarks examples
+          make lint-python

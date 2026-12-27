@@ -1,25 +1,31 @@
-__pycache__/
-.venv/
-.mypy_cache/
-.ruff_cache/
+# Build products and local tools
 /target/
 /dist/
+.venv/
+__pycache__/
+*.egg-info/
 *.so
 *.pyd
-.pytest_cache/
 .hypothesis/
-*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 
-/gdp-demo/
+# Working directories left by interrupted builds and benchmarks
+.disk-bench-*/
+.trace-bench-*/
+.revision-build-*/
+.revision-report-*/
 
+# Outputs from the documented examples
 /.replay-cache/
+/gdp-demo/
 /sklearn-run/
-
 /demo.html
 /demo.json
+/study.html
 /*.ri
-/results.jsonl
 /docs.parquet
 /queries.parquet
-/.disk-bench-*/
 /periods.jsonl
+/results.jsonl

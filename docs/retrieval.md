@@ -199,15 +199,17 @@ precision in JavaScript. Trace status checks run in this order.
 from revision_index.replay import Query, Reference, replay, summarize
 from revision_index.retrieval import Document, VectorIndex
 
-index = VectorIndex([
-    Document("guide", 1, 1, [0.8, 0.6]),
-    Document("guide", 2, 4, [1.0, 0.0]),
-], dimension=2)
+index = VectorIndex(
+    [
+        Document("guide", 1, 1, [0.8, 0.6]),
+        Document("guide", 2, 4, [1.0, 0.0]),
+    ],
+    dimension=2,
+)
 
 hit = index.search([1.0, 0.0], cutoff=3, k=1)[0]
 assert (hit.id, hit.revision, hit.row) == ("guide", 1, 0)
-report = replay(index, [Query("q", 3, [1.0, 0.0])],
-                observed={"q": [Reference("guide", 2)]})
+report = replay(index, [Query("q", 3, [1.0, 0.0])], observed={"q": [Reference("guide", 2)]})
 assert summarize(report)["observed_invalid"] == 1
 ```
 

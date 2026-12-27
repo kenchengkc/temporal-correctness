@@ -1,3 +1,0 @@
-order, queries, scalar_median_ms, batch_median_ms
-shuffled, 1000000, 1976.106, 343.023
-sorted, 1000000, 284.729, 285.175

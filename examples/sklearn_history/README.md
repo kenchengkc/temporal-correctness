@@ -10,7 +10,7 @@ first appears in 1.6.1. The opposite happens with
 
 A fixed MiniLM encoder embedded 30 questions and 864 revisions of API
 summaries. We replayed the same questions against seven releases. The
-[offline report](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/retrieval.html)
+[offline report](https://github.com/kenchengkc/temporal-correctness/raw/fc2773da53807576685d823663dff9adf132b0e6/docs/retrieval.html)
 lets you inspect all 210 ranked lists. Search for `legacy-roc`. In 1.1.3
 the older plotting function ranks first. By the final snapshot it is gone,
 so no amount of searching that snapshot will recover it.
@@ -63,6 +63,19 @@ and scores from Rust. It also audits a trace of those rebuilt results.
 A separate [Faiss experiment](FAISS.md) checks the same comparison through
 a second retrieval implementation.
 
+## Preview the report offline
+
+After installing the project, render the [saved rankings](report.json.gz)
+with the current HTML template. This needs no model, network or ML packages.
+
+```sh
+python -m examples.sklearn_history.report > study.html
+```
+
+Open `study.html` in a browser. Only the report data is stored in the
+checkout. The download above preserves the original viewer. There is no
+need to regenerate the data when editing the template.
+
 ## Reproduce the experiment
 
 These are the Linux CPU commands for Python 3.12. Start in a fresh virtual
@@ -78,8 +91,13 @@ python -m examples.sklearn_history sklearn-run
 python -m examples.sklearn_history.study sklearn-run --check
 revision-replay sklearn-run/documents.jsonl sklearn-run/queries.jsonl \
   --title 'scikit-learn docs · MiniLM' --unix-seconds \
-  --versions sklearn-run/versions.json --html sklearn-run/report.html
+  --versions sklearn-run/versions.json --html sklearn-run/report.html \
+  --out sklearn-run/report.json
 ```
+
+To compare a rerun to the saved rankings, run
+`gzip -dc examples/sklearn_history/report.json.gz | cmp - sklearn-run/report.json`.
+The snapshot is the CLI's JSON output compressed with `gzip -n -9`.
 
 [The encoder](__main__.py) pins the
 [MiniLM checkpoint](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
@@ -95,8 +113,8 @@ Two runs in separate environments on the same Linux x86-64 host with CPython 3.1
 byte-identical embedding files and HTML reports. Different hardware or
 library versions can shift scores near ties. Run the study without
 `--check` to print your own counts. The offline CI test verifies the
-published report against the questions, release clocks, HTML template and
-aggregate counts without downloading model weights.
+saved rankings against questions, release clocks and aggregate counts.
+It also checks that rendering the current viewer preserves those rankings.
 
 ## Reconstruct the corpus
 

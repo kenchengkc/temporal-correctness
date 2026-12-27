@@ -74,7 +74,7 @@ locality on shuffled workloads. Results scatter back into their original
 positions. The implementation uses a scalar loop for batches smaller than
 32,768, histories with fewer than 16,384 events, or fewer than four probes
 per indexed entity on average. These are heuristics. They do not affect
-which row is eligible. See [measurements](../benchmarks/README.md).
+which row is eligible. See [measurements](../benchmarks/joins.md).
 
 ## Timeline compiles one clock
 

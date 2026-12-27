@@ -8,7 +8,7 @@ including release time, evidence status, exact score and target identity.
 
 ## One million questions
 
-The [measured run](trace-million.json) used
+The [measured run](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/trace-million.json) used
 [783eb18](https://github.com/kenchengkc/temporal-correctness/commit/783eb1808d95dbdf46dbac5824b761fb9b9dab4a)
 on a shared Linux x86-64 VM with CPython 3.12.16. All 1,000,000 JSON
 Lines results and all 17 counters agreed with the independent reference.
@@ -22,14 +22,14 @@ expected hits, 600,000 were recovered. The benchmark exited 0 after
 checking those results. It used the in-memory index on a deliberately
 small 1,536-row corpus to isolate the effect of scaling the trace.
 
-A [repeat after the time-bucket changes](trace-repeat.json) at
+A [repeat after the time-bucket changes](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/trace-repeat.json) at
 [8ac8678](https://github.com/kenchengkc/temporal-correctness/commit/8ac8678d65a6cf2832e508d23baac31237ea4767)
 again matched every row, with identical counters and byte lengths. The CLI
 took 580.80 seconds with 24.3 MiB peak RSS. Both measurements used the
 same workload and shared VM. Differences in elapsed time alone do not
 establish a change in performance.
 
-The [clean control](trace-clean.json) used the wheel from
+The [clean control](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/trace-clean.json) used the wheel from
 [5397ed0](https://github.com/kenchengkc/temporal-correctness/commit/5397ed06ece1f1510ff709270e4187520005e257)
 on Python 3.11.18, with batches of 32 under the same address-space
 limit. The CLI accepted all 1,000,000 observations and reported zero
@@ -57,8 +57,9 @@ temporary folder there. The driver removes the folder after checking the
 results. Redirect stdout separately to keep measurements.
 
 ```sh
+mkdir -p target/benchmarks
 python -m benchmarks.trace --queries 1000000 --batch-size 128 --limit 128 \
-  --check-rows --directory .. > trace-million.json
+  --check-rows --directory .. > target/benchmarks/trace-million.json
 ```
 
 To check a fully correct retriever, use the same input size and ask
@@ -66,7 +67,7 @@ the generator for the exact revision on every question.
 
 ```sh
 python -m benchmarks.trace --queries 1000000 --batch-size 32 --limit 128 \
-  --check-rows --clean --directory .. > trace-clean.json
+  --check-rows --clean --directory .. > target/benchmarks/trace-clean.json
 ```
 
 Omit `--check-rows` for a summary-only pass. Both modes read the full
@@ -130,16 +131,16 @@ see [the MiniLM experiment](../examples/sklearn_history/README.md).
 
 ## A single missed hit across 100,000 periods
 
-The [columnar integration test](../checks/test_columnar_replay.py)
+The [columnar integration test](../tests/integration/test_columnar_replay.py)
 checks whether one misplaced result survives global aggregation. This is
 a separate synthetic workload from the reverse-ordered JSON Lines run
 above. It builds an archive from Polars, verifies it, and replays
 fixed-width Parquet questions against it. For the extended run, install
-the test and benchmark extras, then run the test with a fresh base path.
+the `test` extra, then run the test with a fresh base path.
 
 ```sh
 t=$(mktemp -d)
-BUCKETS_PER_RELEASE=25000 python -m pytest -q checks/test_columnar_replay.py \
+BUCKETS_PER_RELEASE=25000 python -m pytest -q tests/integration/test_columnar_replay.py \
   --basetemp="$t/case"
 ```
 
@@ -159,7 +160,7 @@ a different live document. Both gates use a threshold of 0.95.
 | Exit with the global gate only | 0 |
 
 The test checks every interval and expects the CLI to return 1.
-To reproduce the [global-only control](columnar-control.json) after that
+To reproduce the [global-only control](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/columnar-control.json) after that
 test, reuse the inputs and compare the two files.
 
 ```sh

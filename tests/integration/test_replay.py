@@ -14,7 +14,7 @@ import pytest
 from revision_index.replay import Query, Reference, render_html, replay, summarize
 from revision_index.retrieval import MAX_TICK, MIN_TICK, Document, VectorIndex
 
-DEMO = Path(__file__).resolve().parents[1] / "examples" / "retrieval"
+DEMO = Path(__file__).resolve().parents[2] / "examples" / "retrieval"
 
 
 def test_audit_forward_sweep_and_eligibility() -> None:
