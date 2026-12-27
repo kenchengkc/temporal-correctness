@@ -17,6 +17,7 @@
 mod build;
 mod history;
 mod retrieval;
+pub mod scan;
 mod timeline;
 
 use std::fmt;

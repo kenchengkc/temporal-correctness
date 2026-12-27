@@ -1,6 +1,7 @@
 //! Thin CPython boundary. Data validation that depends on input types or units
 //! is performed by the public Python wrapper. Native builds own no Python objects.
 mod retrieval;
+mod scan;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use revision_index::{History, Revision, Timeline};
@@ -137,5 +138,6 @@ impl Native {
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Native>()?;
+    m.add_class::<scan::Scanner>()?;
     m.add_class::<retrieval::Vectors>()
 }

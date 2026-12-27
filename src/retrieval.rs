@@ -77,7 +77,11 @@ fn location(f: &mut fmt::Formatter<'_>, row: Option<usize>) -> fmt::Result {
 
 impl std::error::Error for RetrievalError {}
 
-fn validate(v: &[f32], expected: usize, row: Option<usize>) -> Result<(), RetrievalError> {
+pub(crate) fn validate(
+    v: &[f32],
+    expected: usize,
+    row: Option<usize>,
+) -> Result<(), RetrievalError> {
     if v.len() != expected {
         return Err(RetrievalError::Dimension {
             row,
@@ -357,9 +361,9 @@ impl VectorIndex {
 // BinaryHeap exposes the greatest (worst) member. Even usize::MAX products of
 // finite f32 values cannot overflow f64. Numeric equality ties both zero signs.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Candidate {
-    hit: Hit,
-    rank: usize,
+pub(crate) struct Candidate {
+    pub(crate) hit: Hit,
+    pub(crate) rank: usize,
 }
 
 impl Eq for Candidate {}
