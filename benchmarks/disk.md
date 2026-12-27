@@ -36,6 +36,26 @@ an entire 64-question sweep. Linux can use free
 memory outside the process for filesystem caching. The VM also ran
 other correctness checks during the experiment.
 
+### How much does the batch size matter?
+
+A [second full run](oversize-batches.jsonl) at
+[fcf7e8d](https://github.com/kenchengkc/temporal-correctness/commit/fcf7e8dc969afe0c04750c020fb05291b3979c96)
+used the same inputs, per-process limit and verification step. We changed
+`--batches 64` to `--batches 16 64`. Both workers answered the same 64
+questions and reproduced the original answer digest. The rebuilt archive
+also had the same source fingerprint.
+
+| Batch size | Scans | First search | Median of three repeats | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 4 | 143.03 s | 113.00 s | 43.0 MiB |
+| 64 | 1 | 37.59 s | 35.13 s | 43.3 MiB |
+
+On this workload the medians differed by a factor of 3.22. Large offline
+jobs can trade more query memory for fewer scans. This run measured
+batch 16 first and left the filesystem cache intact between workers.
+The numbers include storage and scheduling effects. They cannot predict
+the gain from a given batch size on a different machine.
+
 ## CPU measurements
 
 [Raw samples and checksums](disk-results.jsonl) from
