@@ -111,3 +111,51 @@ The benchmark exercises input volume, identity alignment and streaming
 output on synthetic vectors. For the separate cost of a growing document
 archive, see [disk retrieval](disk.md). For retrieval over actual text,
 see [the MiniLM experiment](../examples/sklearn_history/README.md).
+
+## A single missed hit across 100,000 periods
+
+The [columnar integration test](../checks/test_columnar_replay.py)
+checks whether one misplaced result survives global aggregation. This is
+a separate synthetic workload from the reverse-ordered JSON Lines run
+above. It builds an archive from Polars, verifies it, and replays
+fixed-width Parquet questions against it. For the extended run, install
+the test and benchmark extras, then run the test with a fresh base path.
+
+```sh
+t=$(mktemp -d)
+BUCKETS_PER_RELEASE=25000 python -m pytest -q checks/test_columnar_replay.py \
+  --basetemp="$t/case"
+```
+
+Each release rotates the basis vectors by one position, so the winning
+document is known analytically. Ten passes through the same 100,000
+periods place 99,999 other periods between consecutive questions from
+one period. Trace rows are in reverse order. The last question returns
+a different live document. Both gates use a threshold of 0.95.
+
+| Measurement at [fcf7e8d](https://github.com/kenchengkc/temporal-correctness/commit/fcf7e8dc969afe0c04750c020fb05291b3979c96) | Result |
+| --- | ---: |
+| Expected hits recovered | 999,999 / 1,000,000 |
+| Invalid observed revisions | 0 |
+| Occupied periods below 95% recall | 1 / 100,000 |
+| Recall for ticks 499990 through 499999 | 9 / 10 |
+| Exit with both gates | 1 |
+| Exit with the global gate only | 0 |
+
+The test checks every interval and expects the CLI to return 1.
+To reproduce the [global-only control](columnar-control.json) after that
+test, reuse the inputs and compare the two files.
+
+```sh
+d=$(dirname "$(find "$t/case" -name periods.jsonl -print -quit)")
+revision-replay "$d/archive.ri" "$d/queries.parquet" --archive --verify \
+  --parquet --run "$d/trace.jsonl" -k 1 --min-recall 0.95 \
+  --by-time "$d/global-only.jsonl" --bucket-ticks 10
+cmp "$d/periods.jsonl" "$d/global-only.jsonl"
+```
+
+Both reports contained 100,000 lines and matched byte for byte. Their
+SHA-256 on Linux was
+`b2f130a5c2a187f717d4bd54abf485381b850c16189138ab8fe2fa6165eb8c51`.
+The data deliberately contain one error. This tests detection.
+It gives no estimate of how often retrieval fails in production.
