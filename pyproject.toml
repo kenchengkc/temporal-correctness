@@ -8,11 +8,16 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dynamic = ["version"]
-description = "Revision-aware historical joins with independent event and availability clocks"
+description = "Time-travel vector retrieval, RAG evaluation, and point-in-time joins over revision histories"
 readme = "README.md"
+
+[project.urls]
+Repository = "https://github.com/kenchengkc/temporal-correctness"
+Documentation = "https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval.md"
 
 [project.scripts]
 revision-audit = "revision_index.audit:main"
+revision-replay = "revision_index.replay_cli:main"
 
 [project.optional-dependencies]
 polars = ["polars>=1.32,<3"]
@@ -34,3 +39,8 @@ line-length = 94
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
+
+[[tool.mypy.overrides]]
+module = ["faiss.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
+follow_imports = "skip"
+ignore_missing_imports = true

@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Retrieval replay · Revision Index</title>
+<style>
+:root {
+  --ink: #142f30; --muted: #526664; --rule: #d7e0dc; --paper: #f4f6f2;
+  --mint: #e7f3ee; --teal: #006456; --rust: #a13f1b;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --hatch: repeating-linear-gradient(130deg,#efd1bf 0 1px,#fff3ec 1px 5px);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html { font: 16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif }
+body { margin: 0; color: var(--ink); background: var(--paper); font-variant-numeric: tabular-nums }
+h1,h2,h3,p,ul { margin: 0 }
+button,input,select { font: inherit; color: inherit; background: transparent; border: 0; padding: 0 }
+button,summary { cursor: pointer; touch-action: manipulation }
+button:disabled { cursor: default; opacity: .36 }
+:focus-visible { outline: 3px solid #145bb4; outline-offset: 2px }
+button:hover:enabled,summary:hover { color: var(--teal); background: #eef5f1 }
+main { width: min(1140px,93%); margin: auto; padding: 20px 0 44px; overflow-wrap: anywhere }
+.bar,.brand,.controls,.query-nav,.tabs,.legend,.hit,.hit-meta { display: flex; align-items: center; gap: 10px }
+.bar { justify-content: space-between; flex-wrap: wrap }
+.mast { padding-bottom: 14px; border-bottom: 1px solid var(--ink) }
+.brand,.eyebrow { font: 600 .74rem/1.4 var(--mono); letter-spacing: .09em; text-transform: uppercase }
+.brand { font-size: .83rem; letter-spacing: .11em }
+.eyebrow,.muted,.legend,.metric p,details { color: var(--muted) }
+.intro { padding: 27px 0 22px; gap: 12px 30px }
+h1 { font-size: clamp(1.65rem,3vw,2.25rem); line-height: 1.14; letter-spacing: -.04em }
+#metadata { font: .8rem/1.65 var(--mono) }
+.panel { background: white; border: 1px solid #ccd7d3; border-radius: 12px; box-shadow: 0 2px 3px #13312603 }
+.overview { display: grid; grid-template-columns: minmax(285px, .95fr) minmax(0, 2fr) }
+.metric,.plot { padding: 23px 27px }
+.metric { display: flex; justify-content: center; flex-direction: column; border-right: 1px solid var(--rule) }
+.metric strong { font-weight: 550; font-size: clamp(3rem,5.4vw,4.25rem); letter-spacing: -.06em; line-height: 1.2; margin: 7px 0 }
+.metric p { font-size: .94rem; text-wrap: pretty }
+#observations { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--rule) }
+.alert { color: var(--rust) }
+h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
+.plot { min-width: 0 }
+.plot p { font-size: .87rem; margin: 3px 0 12px }
+#chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(76px,1fr); gap: 3px;
+  overflow-x: auto; padding: 5px; margin: -5px; scrollbar-width: thin }
+.bar-button { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; grid-template-rows: auto 72px auto;
+  padding: 6px; gap: 5px; border-radius: 6px; font: .78rem var(--mono); align-items: center }
+.bar-button[aria-pressed=true] { box-shadow: 0 0 0 1px #76ab9e inset; background: var(--mint); color: var(--teal) }
+.stack { height: 100%; width: min(66%,64px); display: flex; align-items: flex-end; background: var(--hatch);
+  border-radius: 3px; overflow: hidden; outline: 1px solid #e2bfa9; outline-offset: -1px }
+.stack.empty { background: #ebefed; outline-color: var(--rule) }
+.fill { background: #117b6e; width: 100%; z-index: 1 }
+.bar-name { min-width: 0; font-size: .78rem; color: var(--muted); width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.legend { gap: 7px 16px; flex-wrap: wrap; font-size: .8rem; margin-top: 12px }
+.legend span { display: flex; align-items: center; gap: 6px }
+.legend span::before { content: ""; width: 11px; height: 11px; background: #117b6e; border-radius: 2px }
+.legend span+span::before { background: var(--hatch); outline: 1px solid #e2bfa9; outline-offset: -1px }
+#recovery { grid-column: 1 / -1; display: flex; align-items: center; gap: 36px; padding: 16px 27px;
+  border-top: 1px solid var(--rule); background: #f9fbf9; border-radius: 0 0 12px 12px }
+#recovery p { font-size: .85rem; margin-top: 2px; color: var(--muted) }
+#recovery > div { flex: 1 }
+#recovery > div:first-child { flex: 1.15 }
+.measure { font-size: .9rem }
+.measure b { font-family: var(--mono); font-size: .9rem }
+.track { display: block; height: 6px; background: #e2e9e6; border-radius: 3px; margin-top: 7px }
+.track span { display: block; height: 100%; border-radius: inherit; background: #117b6e }
+.explore { margin-top: 20px }
+.controls { justify-content: space-between; flex-wrap: wrap; padding: 14px 23px; border-bottom: 1px solid var(--rule) }
+.search { display: flex; align-items: center; margin-left: auto; gap: 8px; background: #f9faf9;
+  padding: 0 10px; border: 1px solid #bccac4; border-radius: 6px; min-height: 38px; color: var(--muted) }
+.search:focus-within { outline: 3px solid #145bb4; outline-offset: 1px }
+input { min-width: 0; width: 240px; color: var(--ink); font-size: .88rem }
+input:focus-visible { outline: 0 }
+svg { flex-shrink: 0 }
+.query-nav { gap: 5px }
+.picker { display: flex; align-items: center; position: relative; min-height: 38px; border-radius: 5px; padding-right: 6px }
+.picker select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer }
+.picker:focus-within { outline: 3px solid #145bb4; outline-offset: 1px }
+.picker:hover { background: var(--paper) }
+#counter { font: .86rem var(--mono); text-align: center; min-width: 9ch; margin: 0 6px }
+.arrow,#reset { border: 1px solid #bccac4; border-radius: 6px; background: white; min-height: 38px }
+.arrow { display: grid; place-items: center; width: 38px }
+#reset { padding: 0 9px; font-size: .82rem; color: var(--teal) }
+.arrow svg, .search svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.7; fill: none }
+.question { padding: 20px 24px; background: #fbfcfa }
+#text { font-size: clamp(1.18rem,2vw,1.43rem); font-weight: 550; line-height: 1.35; letter-spacing: -.022em }
+#context { font-size: .9rem; margin-top: 7px }
+#context b { color: var(--teal); font-weight: 600 }
+#context span { padding: 0 8px; color: #a0adaa }
+#empty { padding: 30px 24px }
+.results { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-top: 1px solid var(--rule) }
+.column + .column { border-left: 1px solid var(--rule) }
+/* Keep matching ranks aligned even when a long document ID wraps. */
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 741px) {
+    .column { display: grid; grid-template-rows: subgrid; grid-row: 1 / span var(--lines) }
+    .column ul { display: grid; grid-template-rows: subgrid; grid-row: 2 / -1 }
+  }
+}
+.column-heading { padding: 11px 20px; min-height: 58px; gap: 8px }
+.column-heading .muted { font-size: .84rem }
+.tabs { gap: 1px; background: #eff2ef; border-radius: 7px; padding: 3px }
+.tabs button { font-size: .875rem; font-weight: 500; padding: 5px 10px; border-radius: 5px }
+.tabs button[aria-pressed=true] { background: var(--ink); color: white }
+#correct h3 { color: var(--teal); font-size: .99rem; margin-left: 3px }
+ul { padding: 0; list-style: none }
+li { padding: 12px 20px; border-top: 1px solid #e4e9e6 }
+li.invalid { background: #fff8f4 }
+.hit { gap: 14px; font-family: var(--mono) }
+.rank { color: var(--muted); font-size: .78rem; min-width: 2ch }
+.id { flex-grow: 1; font-size: .83rem; line-height: 1.45; color: #425754 }
+.id b { color: var(--ink); font-weight: 650 }
+.score { text-align: right; font-size: .8rem; min-width: 6ch }
+.hit-meta { margin: 6px 0 0 calc(2ch + 14px); gap: 5px 10px; flex-wrap: wrap; font-size: .77rem; color: var(--muted) }
+.status { border-radius: 4px; padding: 1px 6px; color: var(--teal); background: var(--mint); font-weight: 550 }
+.invalid .status { color: var(--rust); background: #ffe5d5 }
+.unknown .status { color: #674814; background: #f6efd6 }
+.target { color: #564098; font-weight: 550 }
+.none { font-size: .92rem; background: #fafbf9; padding: 22px; color: var(--muted) }
+details { font-size: .875rem }
+summary { padding: 14px 23px; border-radius: 6px; font-weight: 550; color: var(--ink) }
+details p { max-width: 85ch; margin: 0 23px 12px; line-height: 1.55 }
+details b { color: var(--ink) }
+#evidence { border-top: 1px solid var(--rule) }
+#evidence p { font-family: var(--mono); font-size: .81rem }
+#method { margin-top: 16px }
+#method summary { padding-left: 0 }
+#method p { margin-left: 0 }
+@media (max-width: 920px) {
+  .overview { grid-template-columns: 1fr }
+  .metric { border: 0; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 26px }
+  .metric h2,#observations { grid-column: 1/-1 }
+  .metric strong { margin: 0 }
+  .bar-button { grid-template-rows: auto 60px auto }
+  .metric,.plot,.controls,.question { padding: 17px 20px }
+  #recovery { gap: 20px; padding: 16px 20px; flex-wrap: wrap }
+  #recovery > div:first-child { flex: 1 0 100% }
+  .column-heading,li { padding: 12px 14px }
+  .column-heading { min-height: 61px }
+}
+@media (max-width: 740px) {
+  .results { display: block }
+  .column + .column { border: 0; border-top: 2px solid var(--rule) }
+  .column-heading { min-height: 52px }
+  .search { order: 3; width: 100%; min-height: 44px }
+  input { width: 100%; font-size: 1rem }
+  .arrow { width: 44px; height: 44px }
+  .tabs button { padding: 8px 10px }
+  .controls { gap: 12px 6px }
+  .metric,.plot,.controls,.question,summary { padding: 16px }
+  #evidence p { margin-left: 16px }
+  #chart { display: flex; flex-direction: column; max-height: 268px; overflow-y: auto; gap: 0 }
+  .bar-button { display: grid; grid-template-columns: 22% 1fr 7ch; grid-template-rows: auto;
+    width: 100%; min-height: 36px; gap: 10px; padding: 6px 9px; justify-items: end }
+  .bar-name { grid-row: 1; grid-column: 1; text-align: left }
+  .stack { grid-row: 1; grid-column: 2; width: 100%; height: 13px }
+  .fill { height: 100% !important; width: var(--fraction) }
+  .intro { padding: 17px 0; gap: 7px }
+  #metadata { font-size: .73rem; text-wrap: balance }
+  .metric { gap: 7px 15px }
+  #recovery { display: block; padding: 14px 16px }
+  .measure { display: flex; gap: 10px; align-items: center; margin-top: 9px; font-size: .8rem }
+  .measure .bar { width: 63%; gap: 4px }
+  .measure b { font-size: .79rem }
+  .track { flex: 1; margin: 0 }
+  .metric strong { font-size: 2.47rem }
+  .metric p { font-size: .87rem }
+  .brand,.eyebrow { font-size: .68rem }
+}
+@media (max-width: 390px) {
+  .mast { gap: 5px }
+  .brand { letter-spacing: .05em; gap: 5px }
+  .mast .eyebrow { letter-spacing: .02em }
+  .metric { grid-template-columns: auto minmax(0,1fr); column-gap: 12px }
+  .metric strong { font-size: 2.1rem }
+  .controls h2 { font-size: .95rem }
+  .query-nav { gap: 2px }
+  #counter { margin: 0 4px; font-size: .8rem }
+}
+@media (forced-colors: active) {
+  .stack { border: 1px solid CanvasText }
+  .fill { background: Highlight; forced-color-adjust: none }
+  [aria-pressed=true] { border: 2px solid Highlight }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="bar mast">
+    <div class="brand">
+      <svg width="29" height="25" viewBox="0 0 29 25" fill="none" stroke="#006a58" stroke-width="2.6" aria-hidden="true">
+        <path d="M1 20h8v-8h9V4h9"/><path d="M11 20h7v-8h9" opacity=".45"/>
+      </svg>Revision Index
+    </div>
+    <span class="eyebrow">Retrieval replay</span>
+  </header>
+  <noscript>Enable JavaScript to explore the results stored in this file.</noscript>
+  <div class="bar intro">
+    <h1 id="title"></h1>
+    <span id="metadata" class="muted"></span>
+  </div>
+  <section class="panel overview" aria-label="All query results">
+    <div class="metric">
+      <h2 class="eyebrow">Invalid latest hits</h2>
+      <strong id="rate"></strong>
+      <p id="totals"></p>
+      <p id="observations" hidden></p>
+    </div>
+    <div class="plot">
+      <h2>Top-k overlap after filtering</h2>
+      <p class="muted" id="caption"></p>
+      <div id="chart" role="group" aria-label="Filter queries by snapshot. Select a snapshot again to clear."></div>
+      <div class="legend"><span>Recovered</span><span>Missed</span></div>
+    </div>
+    <div id="recovery" hidden>
+      <div><h2>Queries with a target hit</h2><p>Among queries with a visible target</p></div>
+    </div>
+  </section>
+  <section class="panel explore" aria-label="Explore individual queries">
+    <div class="controls">
+      <h2>Query explorer</h2>
+      <button id="reset" type="button" hidden>Clear filters</button>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+        <input id="search" type="search" aria-label="Find a query or document" placeholder="Find a query or document" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="query-nav">
+        <label class="picker">
+          <span id="counter"></span>
+          <svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>
+          <select id="jump" aria-label="Jump to a query"></select>
+        </label>
+        <button id="prev" type="button" class="arrow" aria-label="Previous query"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button id="next" type="button" class="arrow" aria-label="Next query"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </div>
+    <p id="empty" hidden>No matching queries. Try another search or clear the filters.</p>
+    <div id="detail">
+      <div class="question" aria-live="polite" aria-atomic="true">
+        <h3 id="text"></h3>
+        <p id="context" class="muted"></p>
+      </div>
+      <div class="results">
+        <div class="column">
+          <div class="bar column-heading">
+            <div class="tabs" role="group" aria-label="Comparison method">
+              <button id="latest" type="button">Latest</button>
+              <button id="filtered" type="button">Post-filter</button>
+              <button id="observed" type="button" hidden>Observed</button>
+            </div>
+            <span id="compared-count" class="muted"></span>
+          </div>
+          <ul id="compared" aria-live="polite" aria-label="Comparison results"></ul>
+        </div>
+        <div class="column" id="correct">
+          <div class="bar column-heading">
+            <h3>As of query time</h3>
+            <span id="reference-count" class="muted"></span>
+          </div>
+          <ul id="reference" aria-label="Top results among visible documents"></ul>
+        </div>
+      </div>
+      <details id="evidence">
+        <summary>Query ID, cutoff and target documents</summary>
+        <p id="query-id"></p><p id="targets"></p>
+      </details>
+    </div>
+  </section>
+  <details id="method">
+    <summary>How to read the replay</summary>
+    <p><b>Latest</b> ranks the final corpus. <b>Post-filter</b> drops invalid hits from that list
+      without filling the gaps. <b>As of query time</b> ranks only the document revisions visible at
+      the requested cutoff. A higher revision can replace or delete a document.</p>
+    <p><b>Overlap</b> counts exact document and revision pairs common to the post-filtered and as-of
+      results, divided by the number of as-of hits across queries in that snapshot. A retained hit
+      can fall below the top k when the historical corpus is restored. A dash means no as-of hits.
+      Select a bar to filter the explorer. If the same question is available, it stays selected.
+      The overview always describes the full report.</p>
+    <p><b>Visible</b> means the revision was current at the cutoff. A <b>future</b> revision arrived
+      later. A <b>superseded</b> revision had already been replaced. A <b>deleted</b> document was
+      unavailable after a deletion. <b>Unknown</b> means the hit could not be verified.</p>
+    <p><b>Target</b> marks a supplied relevant document ID. A query counts as a target hit once
+      if any visible result matches a target ID. The denominator includes only queries with at least
+      one target in the historical corpus. A matching ID alone does not establish that a specific
+      revision answers the question. Scores are dot products, rounded for display.
+      Values below document IDs identify the revision and when it became available.</p>
+    <p id="observed-note" hidden><b>Observed</b> shows a supplied retrieval trace in its original
+      order. Its scores may use a different scale. A dash indicates a missing value.</p>
+    <p id="corpus"></p>
+  </details>
+</main>
+<script type="application/json" id="report">__REPORT_JSON__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const report = JSON.parse($("report").textContent);
+const queries = report.queries;
+const count = number => number.toLocaleString("en-US");
+const pct = (a,b) => b ? (100*a/b).toFixed(1) + "%" : "—";
+const label = (n,s,plural=s+"s") => count(n) + " " + (n === 1 ? s : plural);
+function when(tick) {
+  if (tick == null) return "—";
+  const t = Number(tick);
+  if (!report.unix_seconds || !Number.isSafeInteger(t) || Math.abs(t) > 8640000000000) return tick;
+  return new Date(t * 1000).toISOString().split("T")[0] + " UTC";
+}
+function element(tag, text, style) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (style) el.className = style;
+  return el;
+}
+
+$("title").textContent = report.title;
+document.title = report.title + " · Revision Index";
+$("metadata").textContent = [label(queries.length,"query","queries"),
+  label(report.rows,"row"), label(report.dimension,"dimension"), "k=" + count(report.k)].join("  ·  ");
+$("corpus").textContent = "Input rows excluded for unknown availability · " + count(report.unknown);
+
+function overlap(q) {
+  const exact = new Map(q.as_of.map(h => [h.id,h.revision]));
+  return q.filtered.filter(h => exact.get(h.id) === h.revision).length;
+}
+const groups = new Map();
+const targetHits = {as_of: 0, filtered: 0, observed: 0};
+let eligible = 0;
+let total = 0, invalid = 0, observed = 0, errors = 0, unknown = 0, active = null;
+for (const q of queries) {
+  total += q.latest.length;
+  invalid += q.latest.length - q.filtered.length;
+  if (!groups.has(q.snapshot)) groups.set(q.snapshot,{kept: 0, available: 0, start: BigInt(q.cutoff)});
+  const g = groups.get(q.snapshot);
+  if (BigInt(q.cutoff) < g.start) g.start = BigInt(q.cutoff);
+  g.kept += overlap(q);
+  if (q.eligible?.length) {
+    eligible++;
+    for (const key of Object.keys(targetHits)) {
+      if (q[key]?.some(h => h.status === "visible" && q.eligible.includes(h.id))) targetHits[key]++;
+    }
+  }
+  g.available += q.as_of.length;
+  for (const hit of q.observed ?? []) {
+    observed++;
+    if (hit.status === "unknown") unknown++;
+    else if (hit.status !== "visible") errors++;
+  }
+}
+$("rate").textContent = pct(invalid,total);
+$("rate").classList.toggle("alert", invalid > 0);
+$("totals").textContent = total
+  ? count(invalid) + " of " + count(total) + " hits from the latest corpus were unavailable at query time."
+  : "The latest corpus returned no hits.";
+if (queries.some(q => q.observed != null)) {
+  $("observations").hidden = $("observed-note").hidden = false;
+  $("observations").textContent = label(observed,"observed hit") + " · " + count(errors + unknown) +
+    " invalid (" + count(unknown) + " unverifiable)";
+}
+if (eligible) {
+  $("recovery").hidden = false;
+  for (const [key,name] of [["as_of","As of query time"],["filtered","Post-filter"],["observed","Observed"]]) {
+    if (key === "observed" && $("observations").hidden) continue;
+    const item = element("div","","measure");
+    const heading = element("div","","bar");
+    heading.append(name,element("b",count(targetHits[key]) + "/" + count(eligible)));
+    const track = element("span","","track");
+    const length = element("span","");
+    length.style.width = 100 * targetHits[key] / eligible + "%";
+    track.append(length);
+    item.title = pct(targetHits[key],eligible);
+    item.append(heading,track);
+    $("recovery").append(item);
+  }
+}
+$("caption").textContent = "Share of historical top " + count(report.k) +
+  " revisions recovered by filtering the latest results. Select a snapshot.";
+const chronological = [...groups].sort((a,b) => Number(a[1].start - b[1].start));
+for (const [name, group] of chronological) {
+  const {kept, available} = group;
+  const button = element("button","","bar-button");
+  group.button = button;
+  button.title = name + " · " + count(kept) + " of " + count(available) + " recovered";
+  button.setAttribute("aria-label",button.title);
+  button.setAttribute("aria-pressed","false");
+  const stack = element("span","",available ? "stack" : "stack empty");
+  const fill = element("span","","fill");
+  fill.style.setProperty("--fraction", available ? (100 * kept / available) + "%" : "0%");
+  fill.style.height = "var(--fraction)";
+  stack.append(fill);
+  button.append(element("b",pct(kept,available)),stack,element("span",name,"bar-name"));
+  button.onclick = () => {
+    if (active !== null) groups.get(active).button.setAttribute("aria-pressed","false");
+    active = name === active ? null : name;
+    button.setAttribute("aria-pressed",String(active !== null));
+    filter(matches[index]);
+  };
+  $("chart").append(button);
+}
+
+function renderHits(id, hits, targets) {
+  const list = $(id);
+  list.replaceChildren();
+  if (!hits.length) list.append(element("li","No hits","none"));
+  hits.forEach((hit,i) => {
+    const row = element("li","");
+    if (hit.status !== "visible") row.className = hit.status === "unknown" ? "unknown" : "invalid";
+    const line = element("div","","hit");
+    const split = hit.id.lastIndexOf(".") + 1;
+    const doc = element("span","","id");
+    for (const part of hit.id.slice(0,split).split(".").slice(0,-1)) {
+      doc.append(part + ".",document.createElement("wbr"));
+    }
+    doc.append(element("b",hit.id.slice(split)));
+    const score = element("span",hit.score == null ? "—" : hit.score.toFixed(4),"score");
+    score.title = hit.score == null ? "No score" : String(hit.score);
+    line.append(element("span",String(i+1).padStart(2,"0"),"rank"),doc,score);
+    const meta = element("div","","hit-meta");
+    const revision = Object.hasOwn(report.versions, hit.revision)
+      ? report.versions[hit.revision] : "#" + hit.revision;
+    const version = element("span",revision + " · " + when(hit.available_at));
+    version.title = "Revision " + hit.revision + " · available at " + (hit.available_at ?? "—");
+    meta.append(element("span",hit.status,"status"),version);
+    if (targets.has(hit.id)) meta.append(element("span","Target","target"));
+    row.append(line,meta);
+    list.append(row);
+  });
+}
+
+// Lead with a query where an unavailable revision matched a supplied target ID.
+function priority(q) {
+  const losses = q.latest.length - q.filtered.length;
+  const wrongTarget = q.latest.some(h => h.status !== "visible" && q.relevant.includes(h.id));
+  return (wrongTarget ? report.k + 1 : 0) + losses;
+}
+const ordered = [...queries].sort((a,b) => priority(b)-priority(a));
+let matches, index, method = "latest";
+function render() {
+  const q = matches[index];
+  $("jump").disabled = !q;
+  $("jump").selectedIndex = q ? index : -1;
+  $("prev").disabled = $("next").disabled = matches.length < 2;
+  $("counter").textContent = count(q ? index+1 : 0) + " / " + count(matches.length);
+  $("empty").hidden = !!q;
+  $("detail").hidden = !q;
+  if (!q) return;
+  $("observed").hidden = q.observed == null;
+  if (method === "observed" && q.observed == null) method = "latest";
+  for (const tab of ["latest","filtered","observed"]) $(tab).setAttribute("aria-pressed",String(tab === method));
+  $("text").textContent = q.text || q.id;
+  const losses = q.latest.length - q.filtered.length;
+  const snapshot = report.unix_seconds ? q.snapshot + " · " + when(q.cutoff) : q.snapshot;
+  $("context").replaceChildren(element("b",snapshot),element("span","·"),label(q.visible,"visible document"),
+    element("span","·"),element("strong",count(losses) + " of " + count(q.latest.length) +
+      " latest hits invalid", losses ? "alert" : ""),element("span","·"),count(q.filtered.length) + " kept after filtering");
+  if (overlap(q) < q.filtered.length) $("context").append(", " + count(overlap(q)) + " in the as-of top k");
+  $("query-id").textContent = q.id + " · cutoff " + q.cutoff;
+  $("targets").textContent = q.relevant.length
+    ? q.relevant.map(id => id + (q.eligible?.includes(id) ? " (visible)" : " (unavailable)")).join(" · ")
+    : "No targets supplied";
+  $("detail").style.setProperty("--lines", 1 + Math.max(1,q[method].length,q.as_of.length));
+  const targets = new Set(q.relevant);
+  $("compared-count").textContent = label(q[method].length,"hit");
+  $("reference-count").textContent = label(q.as_of.length,"hit");
+  renderHits("compared",q[method],targets);
+  renderHits("reference",q.as_of,targets);
+}
+function filter(previous) {
+  const term = $("search").value.toLowerCase().trim();
+  $("reset").hidden = !term && active === null;
+  matches = ordered.filter(q => {
+    if (active !== null && q.snapshot !== active) return false;
+    if (!term) return true;
+    const contains = text => text.toLowerCase().includes(term);
+    return contains(q.id) || contains(q.text) || q.relevant.some(contains) ||
+      [q.latest,q.as_of,q.observed ?? []].some(hits => hits.some(h => contains(h.id)));
+  });
+  const options = document.createDocumentFragment();
+  matches.forEach((q,i) => {
+    const question = q.text || q.id;
+    options.append(new Option((i+1) + " · " + q.snapshot + " · " + question.slice(0,125), String(i)));
+  });
+  $("jump").replaceChildren(options);
+  index = matches.indexOf(previous);
+  if (index < 0 && previous?.text) index = matches.findIndex(q => q.text === previous.text);
+  if (index < 0) index = 0;
+  render();
+}
+$("reset").onclick = () => {
+  if (active !== null) groups.get(active).button.setAttribute("aria-pressed","false");
+  active = null;
+  $("search").value = "";
+  $("search").focus();
+  filter();
+};
+$("search").oninput = () => filter();
+$("jump").onchange = () => { index = $("jump").selectedIndex; render(); };
+for (const [id,step] of [["prev",-1],["next",1]]) {
+  $(id).onclick = () => { index = (index + step + matches.length) % matches.length; render(); };
+}
+for (const tab of ["latest","filtered","observed"]) {
+  $(tab).onclick = () => { method = tab; render(); };
+}
+if (!queries.length) {
+  $("empty").textContent = "No queries in this report.";
+  $("search").disabled = true;
+}
+filter();
+</script>
+</body>
+</html>

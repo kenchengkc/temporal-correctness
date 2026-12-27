@@ -1,0 +1,165 @@
+# Audit a retrieval pipeline
+
+Use this guide when a question has a timestamp and the knowledge base has
+changed. You need one record per document revision, a cutoff per question
+and embeddings from the same vector space. A recorded run is optional.
+
+The CLI reads local files. The engine uses no model service, vector database
+or Python ML packages. If you want to generate new embeddings, the
+[MiniLM example](../examples/sklearn_history/README.md) shows one way.
+
+## Try the smallest complete run
+
+From a checkout, with Python 3.11+ and Rust 1.89+ in the build environment,
+install into a virtual environment and run the fixture.
+
+```sh
+python -m pip install .
+d=examples/retrieval
+revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --run "$d/run.jsonl" --min-recall 1 --html demo.html --out demo.json
+```
+
+Open `demo.html` locally. The supplied run gets all six exact hits. Switch
+to **Latest** and look at `q1`. Both results arrived too late. Switch to
+**Post-filter** and the list is empty. **As of query time** still has the
+original guide and note. In `q2` both latest hits are valid at the cutoff,
+yet one has displaced a better result. Checking timestamps on returned
+rows alone misses this error.
+
+## Input contract
+
+Use UTF-8 JSON Lines, one object per line. Blank lines are ignored. Repeated
+object keys and unexpected fields are rejected. Timestamps are signed 64-bit
+integer ticks. Use one clock and unit for the entire run. `--unix-seconds`
+adds date labels to the viewer and leaves the comparisons unchanged.
+
+### Documents
+
+```jsonl
+{"id":"guide","revision":1,"available_at":1,"vector":[0.8,0.6]}
+{"id":"guide","revision":2,"available_at":4,"vector":[1,0]}
+{"id":"guide","revision":3,"available_at":6,"vector":null}
+```
+
+- `id` is a stable nonempty document or chunk identifier. Split documents
+  into chunks upstream. Keep chunk IDs stable or explicitly delete old chunks.
+- `revision` is an unsigned 64-bit integer, unique within that ID. Higher
+  numbers take precedence even when rows are unsorted or arrive out of order.
+- `available_at` is the first tick when the retrieval system could use
+  the revision, including ingestion delay. A null time excludes that
+  revision at every cutoff. It remains available for trace diagnostics.
+- `vector` must be a nonempty finite array of the common dimension or null
+  for a deletion. A deletion suppresses earlier revisions through the next
+  higher visible live revision. A zero vector is a valid live row.
+- Reuse the same encoder, preprocessing and similarity function. Normalize
+  both document and query vectors for cosine ranking. For query and passage
+  encoders with different prompts, keep those roles consistent across time.
+
+### Queries
+
+```jsonl
+{"id":"q1","cutoff":3,"vector":[1,0],"text":"Which guide was current?","relevant":["guide"]}
+```
+
+The first three fields are required. Supply a unique ID for each query
+instance. The cutoff is inclusive. Optional `text` and `snapshot` strings
+label the report. `relevant` lists distinct document IDs, with any visible
+one counting as a target. It never affects ranking. Use `--versions` with a
+JSON object such as `{"1":"v1.0","2":"v1.1"}` only when revision numbers
+share a consistent labeling scheme across your corpus.
+
+### Recorded results
+
+```jsonl
+{"id":"q1","hits":[{"id":"guide","revision":1}]}
+```
+
+Pass `--run` to evaluate an external retriever. Log exact revision IDs at
+retrieval time. Looking up a version later can silently attach the wrong
+one. Supply one row for **every** query, in any order. An empty list means
+that the retriever returned nothing. Return at most k hits without
+duplicate ID/revision pairs. A run can include multiple versions of one ID,
+but at most one can be visible. See the [working Faiss
+adapter](../examples/sklearn_history/FAISS.md).
+
+## Run it in CI
+
+The command writes counts as JSON to stdout. `--out` writes the full JSON
+report and `--html` creates the interactive viewer. Choose new output paths.
+A report contains query text, identifiers, clocks and scores. It omits
+embedding vectors. Omit `text` for sensitive prompts and treat exported
+reports as sensitive when IDs or labels contain private information.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Replay succeeded and all requested gates passed |
+| 1 | A recorded hit was invalid or exact-set recall fell below `--min-recall` |
+| 2 | Input, options or output paths were invalid |
+
+Running without `--run` is descriptive. With `--run`, invalid hits always
+fail, including unverifiable hits. To catch a retriever that returns too
+little evidence, also set `--min-recall` in [0, 1]. It requires a positive
+total number of expected hits. For approximate indexes, calibrate the
+threshold on clean data with the same scoring function. A trace with
+perfect set recall can still rank those hits in a different order.
+
+## Reading the counts
+
+The reference searches the highest visible revision of each ID before
+taking the best k documents. **Latest** searches the corpus at the largest
+representable cutoff. **Post-filter** drops unavailable hits from that
+list without backfilling. **Observed** shows the supplied run.
+
+| Count | Denominator and interpretation |
+| --- | --- |
+| `latest_invalid` | Divide by `latest_hits` for the fraction of final-snapshot hits unavailable at their historical cutoffs |
+| `latest_queries_with_invalid_hits` | Queries with at least one unavailable hit in the final-snapshot ranking |
+| `latest_changed_rankings` | Queries whose ordered ID/revision lists differ, including valid hits that displaced a historical winner |
+| `latest_id_overlap` | Matches ignoring versions, with `as_of_hits` as denominator |
+| `filtered_hits` | Number of latest hits retained, irrespective of historical rank |
+| `filtered_overlap`, `observed_overlap` | Exact (ID, revision) set intersections per query, summed and divided by `as_of_hits` for micro recall |
+| `observed_invalid` | Unavailable or unverifiable hits out of `observed_hits`. Includes `observed_unknown` |
+| `as_of_target_hits`, `filtered_target_hits`, `observed_target_hits` | Count each query once if a visible target is retrieved. Divide by `eligible_queries`, the number with at least one live target |
+
+A zero denominator leaves a rate undefined. The report stores raw counts.
+Revision numbers and ticks in report records are decimal strings to preserve
+precision in JavaScript. Trace status checks run in this order.
+
+1. **unknown** for absent identity or unavailable timestamp.
+2. **future** for a release beyond the cutoff.
+3. **deleted** for a claimed tombstone or an ID currently deleted.
+4. **superseded** for a version replaced by a different live revision.
+5. **visible** for the active row. It may still be outside the best k.
+
+## Python API
+
+```python
+from revision_index.replay import Query, Reference, replay, summarize
+from revision_index.retrieval import Document, VectorIndex
+
+index = VectorIndex([
+    Document("guide", 1, 1, [0.8, 0.6]),
+    Document("guide", 2, 4, [1.0, 0.0]),
+], dimension=2)
+
+hit = index.search([1.0, 0.0], cutoff=3, k=1)[0]
+assert (hit.id, hit.revision, hit.row) == ("guide", 1, 0)
+report = replay(index, [Query("q", 3, [1.0, 0.0])],
+                observed={"q": [Reference("guide", 2)]})
+assert summarize(report)["observed_invalid"] == 1
+```
+
+`search_many(vectors, cutoffs, k=5)` preserves query order. The Python
+wrapper accepts iterables and one-dimensional NumPy arrays, copying native
+float32 buffers before releasing the GIL. It retains metadata for every
+input row. During construction, allow room for the source, packed buffers,
+decoded float32 rows and the final matrix. The evaluator also stores the
+query reports in memory. Split large query sets into batches using the
+Python API to reuse one index.
+
+Each visible document costs one exact dot product. This makes the engine
+useful as a reference for evaluating another retriever. It does not model
+access permissions, retriever training dates, learned reranking or answer
+quality. Evaluate each permission scope separately. See [design and
+complexity](retrieval-design.md) and [CPU measurements](../benchmarks/retrieval.md).
