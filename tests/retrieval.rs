@@ -226,6 +226,84 @@ fn exhaustive_release_orders_and_tombstones() {
 }
 
 #[test]
+fn exhaustive_readiness_after_resolving_edits_and_deletions() {
+    let (min, max) = (i64::MIN, i64::MAX);
+
+    // An unknown row, a deletion at either tick, or a vector at either tick
+    // that is immediate, delayed or never ready. Non-vector slots are ignored.
+    let states = [
+        (None, true, Some(min)),
+        (Some(min), false, Some(max)),
+        (Some(0), false, None),
+        (Some(min), true, Some(min)),
+        (Some(min), true, Some(0)),
+        (Some(min), true, None),
+        (Some(0), true, Some(0)),
+        (Some(0), true, Some(max)),
+        (Some(0), true, None),
+    ];
+    let ids = ["b", "a", "c", "a", "a"];
+    let revisions = [1, u64::MAX, 0, 0, 2];
+    let vectors = [[1.], [1.], [-1.], [4.], [3.]];
+    for history in 0..states.len().pow(5) {
+        let mut code = history;
+        let mut ready = [None; 5];
+        let rows: [_; 5] = std::array::from_fn(|i| {
+            let (at, live, tick) = states[code % states.len()];
+            code /= states.len();
+            ready[i] = tick;
+            doc(ids[i], revisions[i], at, live.then_some(&vectors[i]))
+        });
+        let index = VectorIndex::build(&rows, 1).unwrap();
+        for t in [min, -1, 0, max - 1, max] {
+            // Filter the full sorted snapshot, never just its first k rows.
+            let all = reference(&rows, &[1.], t);
+            let available: Vec<_> = all
+                .iter()
+                .copied()
+                .filter(|h| ready[h.row].is_some_and(|at| at <= t))
+                .collect();
+            for k in [0, 1, 2, usize::MAX] {
+                let (published, searchable) =
+                    index.search_with_readiness(&[1.], t, k, &ready).unwrap();
+                assert_eq!(
+                    published,
+                    all[..k.min(all.len())],
+                    "history={history} t={t} k={k}"
+                );
+                assert_eq!(
+                    searchable,
+                    available[..k.min(available.len())],
+                    "history={history} t={t} k={k}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn readiness_is_aligned_to_input_rows_even_for_empty_results() {
+    let rows = [doc("a", 0, None, None), doc("b", 1, Some(1), Some(&[1.]))];
+    let index = VectorIndex::build(&rows, 1).unwrap();
+    for n in [0, 1, 3] {
+        assert_eq!(
+            index
+                .search_with_readiness(&[1.], 0, 0, &vec![None; n])
+                .unwrap_err(),
+            RetrievalError::ReadinessLength {
+                expected: 2,
+                actual: n
+            }
+        );
+    }
+    assert!(
+        index
+            .search_with_readiness(&[f32::NAN], 0, 0, &[None; 2])
+            .is_err()
+    );
+}
+
+#[test]
 fn shuffled_revisions_agree_with_a_fresh_snapshot() {
     let ids: Vec<_> = (0..128).map(|i| format!("doc-{i}")).collect();
     let mut state = 0x4853_1274_59ef_201d_u64;

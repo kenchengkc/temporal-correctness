@@ -6,6 +6,35 @@ matrix layout and then revisited the cost of validating input blocks.
 These timings measure the Rust scanner in isolation. Use the
 [disk benchmark](disk.md) for end-to-end costs including SQLite and Python.
 
+## Two rankings in one pass
+
+The [readiness benchmark](../examples/scan_bench.rs) compares a single
+scan with two scans, one over published windows and one over windows
+clipped to vector readiness. The baseline gets the clipped windows
+before timing starts. Both methods return counts and ordered top tens.
+The benchmark checks every row and score after timing.
+
+Each batch below has 64 historical probes, 8,192 windows and 384
+coordinates. Every eighth vector stays pending. The rest become ready
+after 0 to 499 ticks. Times are medians on a shared Xeon Platinum 8573C
+with Rust 1.101.0. They exclude file access and Python.
+
+| Revisions per ID | One pass | Two scans | One pass faster |
+| ---: | ---: | ---: | ---: |
+| 1 | 47.21 ms | 68.87 ms | 16/18 |
+| 4 | 22.31 ms | 41.41 ms | 17/18 |
+| 64 | 4.83 ms | 7.52 ms | 18/18 |
+
+Each invocation warms both methods and measures them in both orders.
+Group the CSV rows by workload, revision count and query count.
+
+```sh
+cargo build --release --locked --example scan_bench
+for i in {1..9}; do
+  taskset -c 6 target/release/examples/scan_bench --readiness > "scan-$i.csv"
+done
+```
+
 ## Layout
 
 A scalar loop streamed through the coordinates for each active query.

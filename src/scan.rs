@@ -18,9 +18,8 @@
 //! # Ok::<(), revision_index::scan::ScanError>(())
 //! ```
 
-use crate::retrieval::{Candidate, validate};
+use crate::retrieval::{Candidate, Rankings, validate};
 use crate::{Hit, RetrievalError};
-use std::collections::BinaryHeap;
 use std::fmt;
 
 /// One live document revision, including both endpoints. The ID rank must
@@ -78,12 +77,15 @@ struct Query {
     original: usize,
     cutoff: i64,
     visible: usize,
-    best: BinaryHeap<Candidate>,
+    searchable: usize,
+    best: Rankings,
 }
 
 impl Query {
-    fn include(&mut self, window: &Window<'_>, k: usize, score: f64) {
+    fn include(&mut self, window: &Window<'_>, k: usize, score: f64, ready_at: Option<i64>) {
         self.visible += 1;
+        let ready = ready_at.is_some_and(|t| t <= self.cutoff);
+        self.searchable += usize::from(ready);
         let candidate = Candidate {
             hit: Hit {
                 row: window.row,
@@ -91,13 +93,7 @@ impl Query {
             },
             rank: window.rank,
         };
-        if self.best.len() < k {
-            self.best.push(candidate);
-        } else if let Some(mut worst) = self.best.peek_mut()
-            && candidate < *worst
-        {
-            *worst = candidate;
-        }
+        self.best.include(candidate, ready, k);
     }
 }
 
@@ -105,7 +101,14 @@ impl Query {
 // dot product in the same binary64 addition order as the scalar index.
 const LANES: usize = 8;
 
-fn score(tile: &[[f32; LANES]], lane: usize, group: &mut [Query], window: &Window<'_>, k: usize) {
+fn score(
+    tile: &[[f32; LANES]],
+    lane: usize,
+    group: &mut [Query],
+    window: &Window<'_>,
+    k: usize,
+    ready_at: Option<i64>,
+) {
     // Cutoffs may split a tile at either end. Dispatch once per tile so
     // the innermost loop always has a statically known length.
     fn group_dot<const N: usize>(
@@ -134,7 +137,7 @@ fn score(tile: &[[f32; LANES]], lane: usize, group: &mut [Query], window: &Windo
         _ => unreachable!("nonempty query group within one tile"),
     };
     for (q, score) in group.iter_mut().zip(scores) {
-        q.include(window, k, score);
+        q.include(window, k, score, ready_at);
     }
 }
 
@@ -174,7 +177,8 @@ impl Scanner {
                 original,
                 cutoff,
                 visible: 0,
-                best: BinaryHeap::new(),
+                searchable: 0,
+                best: Rankings::default(),
             });
         }
         work.sort_unstable_by_key(|q| (q.cutoff, q.original));
@@ -213,6 +217,32 @@ impl Scanner {
     /// must never overlap. Validating those cross-block invariants is the
     /// responsibility of the archive writer.
     pub fn push(&mut self, block: &[Window<'_>]) -> Result<(), ScanError> {
+        self.push_block(block, None)
+    }
+
+    /// Push one readiness tick per window, in block order. None means
+    /// pending throughout the window. Windows added by [`Self::push`] are
+    /// searchable from their first tick. Both kinds contribute to [`Self::results`].
+    pub fn push_with_readiness(
+        &mut self,
+        block: &[Window<'_>],
+        ready_at: &[Option<i64>],
+    ) -> Result<(), ScanError> {
+        if ready_at.len() != block.len() {
+            return Err(RetrievalError::ReadinessLength {
+                expected: block.len(),
+                actual: ready_at.len(),
+            }
+            .into());
+        }
+        self.push_block(block, Some(ready_at))
+    }
+
+    fn push_block(
+        &mut self,
+        block: &[Window<'_>],
+        ready_at: Option<&[Option<i64>]>,
+    ) -> Result<(), ScanError> {
         let processed = self
             .processed
             .checked_add(block.len())
@@ -226,13 +256,15 @@ impl Scanner {
         self.processed = processed;
         // One contiguous slice of time-sorted queries sees each window.
         // Both bounds use direct comparisons, including the largest tick.
-        for window in block {
+        for (i, window) in block.iter().enumerate() {
+            let tick = ready_at.map_or(Some(window.first), |times| times[i]);
             let start = self.queries.partition_point(|q| q.cutoff < window.first);
             let rest = &mut self.queries[start..];
             let len = rest.partition_point(|q| q.cutoff <= window.last);
             if self.k == 0 {
                 for q in &mut rest[..len] {
                     q.visible += 1;
+                    q.searchable += usize::from(tick.is_some_and(|t| t <= q.cutoff));
                 }
                 continue;
             }
@@ -244,7 +276,7 @@ impl Scanner {
                 let offset = (cursor / LANES) * self.dimension;
                 let tile = &self.matrix[offset..offset + self.dimension];
                 let (group, remaining) = active.split_at_mut(n);
-                score(tile, lane, group, window, self.k);
+                score(tile, lane, group, window, self.k, tick);
                 active = remaining;
                 cursor += n;
             }
@@ -258,14 +290,16 @@ impl Scanner {
     pub fn results(&self) -> Vec<(usize, Vec<Hit>)> {
         let mut out = vec![(0, Vec::new()); self.queries.len()];
         for q in &self.queries {
-            let hits = q
-                .best
-                .clone()
-                .into_sorted_vec()
-                .into_iter()
-                .map(|c| c.hit)
-                .collect();
-            out[q.original] = (q.visible, hits);
+            out[q.original] = (q.visible, q.best.clone().published(self.k));
+        }
+        out
+    }
+
+    /// Count and rank only visible windows whose vectors were ready at the cutoff.
+    pub fn searchable_results(&self) -> Vec<(usize, Vec<Hit>)> {
+        let mut out = vec![(0, Vec::new()); self.queries.len()];
+        for q in &self.queries {
+            out[q.original] = (q.searchable, q.best.searchable());
         }
         out
     }

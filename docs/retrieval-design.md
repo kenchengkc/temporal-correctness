@@ -74,6 +74,17 @@ the heap holds the best **k** results so far. Scores sort high to low.
 Ties use ascending UTF-8 document ID, encoded as a dense lexical rank at
 build time. Row numbers refer to the caller's original input order.
 
+With a readiness log, `search_with_readiness` scores each visible row
+once and sends it to one of two heaps, ready or pending. Each keeps at
+most k rows. The ready heap gives the searchable ranking. The best k
+rows in the union give the published ranking. Any discarded row already
+lost to k rows in its own heap. Both heaps use the same tie order.
+
+The Rust API takes one optional tick per input row. `None` means pending
+throughout. The [archive scanner](../src/scan.rs) takes one tick per
+window in the current block. Visibility is resolved before either check,
+so a pending edit still hides its predecessor.
+
 For the Rust index, let N be archive rows, V retained live windows,
 D vector width, A documents visible at the cutoff and H = min(k, A).
 Assume bounded ID comparison cost.
