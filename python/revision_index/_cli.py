@@ -1,11 +1,24 @@
-"""Shared strict input reader for retrieval tools."""
+"""Input readers and user-facing errors shared by the archive and replay commands."""
 
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from .retrieval import Document
+
+INPUT_ERRORS = (
+    ImportError,
+    OSError,
+    ValueError,
+    TypeError,
+    OverflowError,
+    RecursionError,
+    sqlite3.Error,
+)
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -37,3 +50,11 @@ def _rows(path: Path) -> Iterator[dict[str, Any]]:
                 except ValueError as e:
                     raise ValueError(f"{path}:{i}: {e}") from e
                 yield row
+
+
+def read_documents(path: Path, *, parquet: bool) -> Iterator[Document]:
+    if parquet:
+        from .parquet import documents
+
+        return documents(path)
+    return (Document(**row) for row in _rows(path))

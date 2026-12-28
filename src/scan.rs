@@ -18,8 +18,9 @@
 //! # Ok::<(), revision_index::scan::ScanError>(())
 //! ```
 
-use crate::retrieval::{TopK, validate};
+use crate::retrieval::{Candidate, validate};
 use crate::{Hit, RetrievalError};
+use std::collections::BinaryHeap;
 use std::fmt;
 
 /// One live document revision, including both endpoints. The ID rank must
@@ -77,7 +78,27 @@ struct Query {
     original: usize,
     cutoff: i64,
     visible: usize,
-    best: TopK,
+    best: BinaryHeap<Candidate>,
+}
+
+impl Query {
+    fn include(&mut self, window: &Window<'_>, k: usize, score: f64) {
+        self.visible += 1;
+        let candidate = Candidate {
+            hit: Hit {
+                row: window.row,
+                score,
+            },
+            rank: window.rank,
+        };
+        if self.best.len() < k {
+            self.best.push(candidate);
+        } else if let Some(mut worst) = self.best.peek_mut()
+            && candidate < *worst
+        {
+            *worst = candidate;
+        }
+    }
 }
 
 // Vectorize across queries, never across coordinates. That keeps every
@@ -113,8 +134,7 @@ fn score(tile: &[[f32; LANES]], lane: usize, group: &mut [Query], window: &Windo
         _ => unreachable!("nonempty query group within one tile"),
     };
     for (q, score) in group.iter_mut().zip(scores) {
-        q.visible += 1;
-        q.best.include(k, window.row, window.rank, score);
+        q.include(window, k, score);
     }
 }
 
@@ -154,7 +174,7 @@ impl Scanner {
                 original,
                 cutoff,
                 visible: 0,
-                best: TopK::default(),
+                best: BinaryHeap::new(),
             });
         }
         work.sort_unstable_by_key(|q| (q.cutoff, q.original));
@@ -238,7 +258,14 @@ impl Scanner {
     pub fn results(&self) -> Vec<(usize, Vec<Hit>)> {
         let mut out = vec![(0, Vec::new()); self.queries.len()];
         for q in &self.queries {
-            out[q.original] = (q.visible, q.best.clone().into_hits());
+            let hits = q
+                .best
+                .clone()
+                .into_sorted_vec()
+                .into_iter()
+                .map(|c| c.hit)
+                .collect();
+            out[q.original] = (q.visible, hits);
         }
         out
     }

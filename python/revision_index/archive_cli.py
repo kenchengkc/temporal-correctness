@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
-from collections.abc import Iterator
 from pathlib import Path
 
-from ._jsonl import _rows
+from ._cli import INPUT_ERRORS, read_documents
 from .disk import DiskIndex
-from .retrieval import Document
 
 
 def main() -> int:
@@ -30,13 +27,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "build":
-            rows: Iterator[Document]
-            if args.parquet:
-                from .parquet import documents
-
-                rows = documents(args.documents)
-            else:
-                rows = (Document(**row) for row in _rows(args.documents))
+            rows = read_documents(args.documents, parquet=args.parquet)
             reader = DiskIndex.build(args.archive, rows, dimension=args.dimension)
         else:
             reader = DiskIndex(args.archive)
@@ -49,15 +40,7 @@ def main() -> int:
                 json.dumps(dict(reader.stats, fingerprint=reader.fingerprint), sort_keys=True)
             )
         return 0
-    except (
-        ImportError,
-        OSError,
-        ValueError,
-        TypeError,
-        OverflowError,
-        RecursionError,
-        sqlite3.Error,
-    ) as exc:
+    except INPUT_ERRORS as exc:
         parser.error(str(exc))
 
 

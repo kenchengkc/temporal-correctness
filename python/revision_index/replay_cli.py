@@ -14,7 +14,7 @@ from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ._jsonl import _object, _rows
+from ._cli import INPUT_ERRORS, _object, _rows, read_documents
 from .buckets import summarize_by_time
 from .disk import DiskIndex
 from .replay import (
@@ -28,7 +28,7 @@ from .replay import (
     summarize,
     summarize_results,
 )
-from .retrieval import Document, VectorIndex
+from .retrieval import VectorIndex
 
 
 class _Trace(Mapping[str, list[Reference]]):
@@ -213,13 +213,7 @@ def main() -> int:
                 if args.verify:
                     index.verify()
             else:
-                rows: Iterator[Document]
-                if args.parquet:
-                    from .parquet import documents
-
-                    rows = documents(args.documents)
-                else:
-                    rows = (Document(**row) for row in _rows(args.documents))
+                rows = read_documents(args.documents, parquet=args.parquet)
                 index = VectorIndex(rows, dimension=len(list(first.vector)))
             trace = None
             if args.run:
@@ -277,15 +271,7 @@ def main() -> int:
         ):
             return 1
         return 0
-    except (
-        ImportError,
-        OSError,
-        ValueError,
-        TypeError,
-        OverflowError,
-        RecursionError,
-        sqlite3.Error,
-    ) as e:
+    except INPUT_ERRORS as e:
         parser.error(str(e))
 
 
