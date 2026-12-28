@@ -60,6 +60,8 @@ def study(data: Path, output: Path) -> None:
     observed = _search(restore([]), questions)
     report = replay(index, queries, readiness=ready, observed=observed)
     baseline = summarize(report)
+    if baseline["searchable_overlap"] != baseline["searchable_hits"]:
+        raise RuntimeError("flat search disagrees with the searchable reference")
     exact = {
         q["id"]: {Reference(h["id"], int(h["revision"])) for h in q["as_of"]}
         for q in report["queries"]
@@ -94,13 +96,13 @@ def study(data: Path, output: Path) -> None:
         print(f"{n:8} {measured[n]:14} {test[n]:10} {expected:27.2f}")
     print(f"All {len(order)} ranked repairs: {measured[-1]} hits")
 
-    print("IVF probes   pending   missed   retrieved")
+    print("IVF probes   pending   missed   published   searchable")
     for probes in (1, 2, 4, 8):
         run = _search(restore([]), questions, probes)
         stats = summarize(replay(index, queries, readiness=ready, observed=run))
         print(
             f"{probes:10} {stats['pending_hits']:9} {stats['missed_hits']:8} "
-            f"{stats['observed_overlap']:11}"
+            f"{stats['observed_overlap']:11} {stats['searchable_overlap']:12}"
         )
 
     output.mkdir(parents=True, exist_ok=False)

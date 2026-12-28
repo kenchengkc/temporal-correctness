@@ -10,7 +10,7 @@ first appears in 1.6.1. The opposite happens with
 
 A fixed MiniLM encoder embedded 30 questions and 864 revisions of API
 summaries. We replayed the same questions against seven releases. The
-[offline report](https://github.com/kenchengkc/temporal-correctness/raw/720d9972e785b4a6477ccd729ff4343fda74a9ad/report.html)
+[offline report](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html)
 lets you inspect all 210 ranked lists. Search for `legacy-roc`. In 1.1.3
 the older plotting function ranks first. By the final snapshot it is gone,
 so no amount of searching that snapshot will recover it.

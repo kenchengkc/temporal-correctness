@@ -24,6 +24,10 @@ pub struct Hit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetrievalError {
     ZeroDimension,
+    ReadinessLength {
+        expected: usize,
+        actual: usize,
+    },
     EmptyId {
         row: usize,
     },
@@ -47,6 +51,9 @@ impl fmt::Display for RetrievalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZeroDimension => write!(f, "dimension must be positive"),
+            Self::ReadinessLength { expected, actual } => {
+                write!(f, "expected {expected} readiness entries, got {actual}")
+            }
             Self::EmptyId { row } => write!(f, "empty document ID at row {row}"),
             Self::Duplicate { first, other } => {
                 write!(f, "duplicate document revision at rows {first} and {other}")
@@ -332,10 +339,44 @@ impl VectorIndex {
     /// UTF-8 ID. Both operands widen to f64 before multiplication. Addition
     /// proceeds in coordinate order. Queries are validated even for k = 0.
     pub fn search(&self, query: &[f32], cutoff: i64, k: usize) -> Result<Vec<Hit>, RetrievalError> {
+        Ok(self.rank(query, cutoff, k, None)?.published(k))
+    }
+
+    /// Return the published and searchable top k, in that order.
+    ///
+    /// Supply one readiness tick per original input row. Only the highest
+    /// published revision of each ID participates, even when its vector is
+    /// still pending. A ready tick is inclusive. None means never ready.
+    /// Entries for deleted, unknown or shadowed rows have no effect.
+    pub fn search_with_readiness(
+        &self,
+        query: &[f32],
+        cutoff: i64,
+        k: usize,
+        ready_at: &[Option<i64>],
+    ) -> Result<(Vec<Hit>, Vec<Hit>), RetrievalError> {
+        if ready_at.len() != self.stats.rows {
+            return Err(RetrievalError::ReadinessLength {
+                expected: self.stats.rows,
+                actual: ready_at.len(),
+            });
+        }
+        let best = self.rank(query, cutoff, k, Some(ready_at))?;
+        let searchable = best.searchable();
+        Ok((best.published(k), searchable))
+    }
+
+    fn rank(
+        &self,
+        query: &[f32],
+        cutoff: i64,
+        k: usize,
+        ready_at: Option<&[Option<i64>]>,
+    ) -> Result<Rankings, RetrievalError> {
         validate(query, self.stats.dimension, None)?;
-        let mut best = BinaryHeap::new();
+        let mut best = Rankings::default();
         if k == 0 {
-            return Ok(Vec::new());
+            return Ok(best);
         }
         self.visit(cutoff, |slot| {
             let offset = slot * query.len();
@@ -349,15 +390,54 @@ impl VectorIndex {
                 hit: Hit { row, score },
                 rank,
             };
-            if best.len() < k {
-                best.push(candidate);
-            } else if let Some(mut worst) = best.peek_mut()
-                && candidate < *worst
-            {
-                *worst = candidate;
-            }
+            let ready = ready_at.is_none_or(|ticks| ticks[row].is_some_and(|t| t <= cutoff));
+            best.include(candidate, ready, k);
         });
-        Ok(best.into_sorted_vec().into_iter().map(|c| c.hit).collect())
+        Ok(best)
+    }
+}
+
+// A row outside its partition's top k already has k better rows in the
+// union. Keep only those two prefixes. Each score enters exactly one heap.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Rankings {
+    ready: BinaryHeap<Candidate>,
+    pending: BinaryHeap<Candidate>,
+}
+
+impl Rankings {
+    pub(crate) fn include(&mut self, candidate: Candidate, ready: bool, k: usize) {
+        let heap = if ready {
+            &mut self.ready
+        } else {
+            &mut self.pending
+        };
+        if heap.len() < k {
+            heap.push(candidate);
+        } else if let Some(mut worst) = heap.peek_mut()
+            && candidate < *worst
+        {
+            *worst = candidate;
+        }
+    }
+
+    pub(crate) fn searchable(&self) -> Vec<Hit> {
+        self.ready
+            .clone()
+            .into_sorted_vec()
+            .into_iter()
+            .map(|c| c.hit)
+            .collect()
+    }
+
+    pub(crate) fn published(mut self, k: usize) -> Vec<Hit> {
+        self.ready.append(&mut self.pending);
+        self.ready
+            .into_sorted_vec()
+            .into_iter()
+            .take(k)
+            .map(|c| c.hit)
+            .collect()
     }
 }
 

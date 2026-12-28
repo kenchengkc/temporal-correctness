@@ -20,7 +20,7 @@ BASE = 1 << 63  # Exercise unsigned revision IDs in all three SQL lookups.
 
 def _documents(periods: int) -> Iterator[Document]:
     for t in range(periods):
-        for i, key in enumerate("abcd"):
+        for i, key in enumerate("abcde"):
             yield Document(key, BASE + t, t, [4 - i])
 
 
@@ -35,19 +35,23 @@ def _inputs(root: Path, periods: int) -> None:
     ):
         for t in range(periods):
             rev = BASE + t
-            for key in "abcd":
+            for key in "abcde":
                 tick = "null" if key == "a" else str(t)
                 print(f'{{"id":"{key}","revision":{rev},"ready_at":{tick}}}', file=ready)
             # Each block of eight periods gets 1+3+...+15 = 64 queries.
             for j in range(2 * (t % 8) + 1):
                 q = f"{t}-{j}"
                 print(f'{{"id":"{q}","cutoff":{t},"vector":[1]}}', file=questions)
-                hits = f'{{"id":"c","revision":{rev}}},{{"id":"d","revision":{rev}}}'
+                hits = _hits("cde", rev)
                 print(f'{{"id":"{q}","hits":[{hits}]}}', file=candidates)
         for t in reversed(range(periods)):
             for j in reversed(range(2 * (t % 8) + 1)):
-                hit = f'{{"id":"d","revision":{BASE + t}}}'
-                print(f'{{"id":"{t}-{j}","hits":[{hit}]}}', file=served)
+                hits = _hits("de", BASE + t)
+                print(f'{{"id":"{t}-{j}","hits":[{hits}]}}', file=served)
+
+
+def _hits(keys: str, rev: int) -> str:
+    return ",".join(f'{{"id":"{key}","revision":{rev}}}' for key in keys)
 
 
 def _verify(root: Path, periods: int, counts: dict[str, int]) -> None:
@@ -59,8 +63,12 @@ def _verify(root: Path, periods: int, counts: dict[str, int]) -> None:
         ready_hits=3 * n,
         missed_hits=n,
         dropped_hits=n,
-        candidate_hits=2 * n,
+        # The published top four are abcd. With a pending, e fills its slot.
+        candidate_hits=3 * n,
         observed_overlap=n,
+        searchable_hits=4 * n,
+        searchable_overlap=2 * n,
+        searchable_candidate_overlap=3 * n,
         observed_invalid=0,
         candidate_invalid=0,
     )
@@ -120,6 +128,8 @@ def main() -> None:
                 "served",
                 "--candidates",
                 "candidates",
+                "--min-searchable-recall",
+                "0.5",
                 "--backfill",
                 "plan",
             ],

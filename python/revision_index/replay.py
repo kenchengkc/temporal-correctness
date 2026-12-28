@@ -8,6 +8,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from importlib.resources import files
 from itertools import islice
 from typing import NotRequired, TypedDict
@@ -70,6 +71,7 @@ class Result(TypedDict):
     eligible: list[str]
     latest: list[Evidence]
     as_of: list[Evidence]
+    searchable: NotRequired[list[Evidence]]
     filtered: list[Evidence]
     observed: NotRequired[list[Evidence]]
     stages: NotRequired[dict[str, int]]
@@ -93,6 +95,11 @@ class _Catalog:
 
     def __init__(self, index: VectorIndex | DiskIndex):
         self.disk = index if isinstance(index, DiskIndex) else None
+        if self.disk is not None:
+            # The same revisions occur in rankings, traces and readiness checks.
+            # Keep these lookups local to this replay of an immutable archive.
+            self._record = lru_cache(maxsize=512)(self.disk._record)
+            self._winner = lru_cache(maxsize=512)(self.disk._winner)
         rows = index._rows if isinstance(index, VectorIndex) else ()
         self.records = {(r.id, r.revision): r for r in rows}
         self.changes: dict[str, list[tuple[int, int]]] = {}
@@ -105,7 +112,7 @@ class _Catalog:
 
     def winner(self, key: str, t: int) -> _Record | None:
         if self.disk is not None:
-            return self.disk._winner(key, t)
+            return self._winner(key, t)
         steps = self.changes.get(key)
         if not steps:
             return None
@@ -116,7 +123,7 @@ class _Catalog:
 
     def record(self, key: str, revision: int) -> _Record | None:
         if self.disk is not None:
-            return self.disk._record(key, revision)
+            return self._record(key, revision)
         return self.records.get((key, revision))
 
     def published_vectors(self) -> int:
@@ -176,14 +183,24 @@ def _result(
     q: Query,
     now: list[Hit],
     then: list[Hit],
+    searchable: list[Hit] | None,
     visible: int,
     k: int,
     catalog: _Catalog,
 ) -> Result:
     t = q.cutoff
     latest = [catalog.evidence(h.id, h.revision, t, h.score) for h in now]
-    exact = [catalog.evidence(h.id, h.revision, t, h.score) for h in then]
-    if len(exact) != min(k, visible) or any(h["status"] != "visible" for h in exact):
+
+    def targets(hits: list[Hit]) -> list[Evidence]:
+        # A corrupt archive must not earn credit twice for the same hit.
+        rows = [catalog.evidence(h.id, h.revision, t, h.score) for h in hits]
+        if len({h.id for h in hits}) != len(hits) or any(
+            h["status"] != "visible" for h in rows
+        ):
+            raise ArchiveError(f"retrieval invariant failed on {q.id!r}")
+        return rows
+
+    if len(then) != min(k, visible):
         raise ArchiveError(f"historical retrieval invariant failed on {q.id!r}")
     result = Result(
         id=q.id,
@@ -198,9 +215,11 @@ def _result(
             if (winner := catalog.winner(key, t)) is not None and not winner.deleted
         ],
         latest=latest,
-        as_of=exact,
+        as_of=targets(then),
         filtered=[h for h in latest if h["status"] == "visible"],
     )
+    if searchable is not None:
+        result["searchable"] = targets(searchable)
     return result
 
 
@@ -239,23 +258,35 @@ def _batch(
     catalog: _Catalog,
     group: list[tuple[Query, bytes]],
     k: int,
+    readiness: _ReadyTimes | None,
 ) -> Iterator[Result]:
     # One question may be asked at many snapshots. A query of the final
     # corpus only needs scoring once per distinct vector in this batch.
     probes = dict.fromkeys((t, v) for q, v in group for t in (MAX_TICK, q.cutoff))
     ticks = [t for t, _ in probes]
     packed = [v for _, v in probes]
+    matches: list[tuple[int, list[Hit], list[Hit] | None]]
     if isinstance(index, DiskIndex):
-        matches = index._scan(packed, ticks, k)
+        matches = index._scan(packed, ticks, k, readiness)
     else:
         counts = {t: index.count(t) for t in set(ticks)}
-        rankings = index._packed_search(packed, ticks, k)
-        matches = [(counts[t], hits) for t, hits in zip(ticks, rankings, strict=True)]
+        if readiness is None:
+            rankings = index._packed_search(packed, ticks, k)
+            matches = [
+                (counts[t], hits, None) for t, hits in zip(ticks, rankings, strict=True)
+            ]
+        else:
+            assert readiness.native is not None
+            paired = index._native.search_with_readiness(packed, ticks, k, readiness.native)
+            matches = [
+                (counts[t], index._hits(hits), index._hits(ready))
+                for t, (hits, ready) in zip(ticks, paired, strict=True)
+            ]
     answers = dict(zip(probes, matches, strict=True))
     for q, vec in group:
-        _, latest = answers[MAX_TICK, vec]
-        n, exact = answers[q.cutoff, vec]
-        yield _result(q, latest, exact, n, k, catalog)
+        _, latest, _ = answers[MAX_TICK, vec]
+        n, exact, searchable = answers[q.cutoff, vec]
+        yield _result(q, latest, exact, searchable, n, k, catalog)
 
 
 def iter_replay(
@@ -300,7 +331,7 @@ def iter_replay(
         n = 0
         while group := list(islice(items, batch_size)):
             n += len(group)
-            for row in _batch(index, catalog, group, k):
+            for row in _batch(index, catalog, group, k, ready):
                 if observed is not None:
                     row["observed"] = _trace(row, catalog, observed, "observed", k)
                 if ready is not None or candidates is not None:
@@ -337,7 +368,9 @@ def replay(
     The observed mapping must cover the supplied query IDs exactly. To avoid
     misaligning runs, represent an empty result explicitly with an empty list.
     Readiness covers each published, non-deleted input row exactly once.
-    A candidate pool must include every observed hit for that query.
+    With readiness, searchable ranks the best available alternatives even
+    if every published hit is still pending. A candidate pool must include
+    every observed hit for that query.
     Reports include IDs, optional query text and scores, never embedding vectors.
     """
     _integer(k, "k", 1, MAX_TICK)
@@ -423,9 +456,11 @@ def _accumulate(totals: dict[str, int], q: Result) -> None:
     if ("observed" in q) != ("observed_hits" in totals):
         raise ValueError("inconsistent observed trace coverage")
     stages = q.get("stages", {})
-    if ("ready_hits" in totals) != ("ready_hits" in stages) or (
-        "candidate_hits" in totals
-    ) != ("candidate_hits" in stages):
+    if (
+        ("ready_hits" in totals) != ("ready_hits" in stages)
+        or ("candidate_hits" in totals) != ("candidate_hits" in stages)
+        or ("searchable_hits" in totals) != ("searchable_hits" in stages)
+    ):
         raise ValueError("inconsistent diagnostic coverage")
     for name, count in stages.items():
         totals[name] += count

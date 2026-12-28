@@ -23,6 +23,7 @@ def test_published_report_matches_template_panel_and_measurements() -> None:
     counts = summarize(data)
     assert results["totals"].items() <= counts.items()
     assert counts["ready_hits"] == counts["observed_overlap"] == 1015
+    assert counts["searchable_hits"] == counts["searchable_overlap"] == 1050
     assert counts["missed_hits"] == 0 and counts["pending_hits"] == 35
     assert list(backfill(data["queries"])) == data["backfill"]
     versions = sources()
@@ -46,7 +47,7 @@ def test_published_report_matches_template_panel_and_measurements() -> None:
             assert latest.items() <= hit.items()
 
 
-def test_delayed_batch_matches_historical_ranking_prefixes() -> None:
+def test_delayed_batch_matches_searchable_rankings() -> None:
     # The delayed index resolves all current metadata and withholds the
     # last release's vectors. Removing those hits from a reference top five
     # must leave an ordered prefix, irrespective of what fills the tail.
@@ -64,6 +65,8 @@ def test_delayed_batch_matches_historical_ranking_prefixes() -> None:
         ]
         got = [(h["id"], h["revision"]) for h in t["hits"]]
         assert got == [(h["id"], int(h["revision"])) for h in q["observed"]]
+        assert got == [(h["id"], int(h["revision"])) for h in q["searchable"]]
+        assert all(h["outcome"] == "retrieved" for h in q["searchable"])
         assert all(h["status"] == "visible" for h in q["observed"])
         assert len(set(got)) == len(got) == report["k"]
         assert got[: len(expected)] == expected
@@ -82,6 +85,7 @@ def test_delayed_batch_matches_historical_ranking_prefixes() -> None:
         )
     assert sum(b["counts"]["observed_overlap"] for b in groups) == 1015
     assert groups[-1]["counts"]["observed_overlap"] == 115
+    assert groups[-1]["counts"]["searchable_overlap"] == 150
 
 
 def test_last_release_repair_budgets() -> None:

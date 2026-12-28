@@ -7,7 +7,7 @@ upstream feed or prove correctness for every input.
 
 ## Historical vector search
 
-The search, backfill and randomized archive results below use
+The original search and randomized archive results use
 [b17f285](https://github.com/kenchengkc/temporal-correctness/commit/b17f2850fd0ea2d1b0e59dd1f006d2e44afc825c).
 [CI](https://github.com/kenchengkc/temporal-correctness/actions/runs/52225748510)
 runs smaller cases on each push.
@@ -46,38 +46,58 @@ they require external files. NumPy and Rust agreed on 210 historical and
 machine produced identical embedding files and HTML. Rebuilding the delayed
 trace also reproduced the saved report byte for byte.
 
-Two [VersionQA](../examples/versionqa.md) builds reproduced all three
-Faiss traces and reports on the same CPU. A separate NumPy scan checked
-all 485 historical scores and the expected overlap after each repair,
-including 261 steps without a cache and 231 with one.
+## Published and searchable rankings
+
+The [Rust test](../tests/retrieval.rs) enumerates 59,049 histories at
+five cutoffs and four values of k, including zero. It sorts each full
+snapshot before filtering for readiness. Both rankings matched in all
+1,180,980 comparisons.
+
+The [Python test](../tests/integration/test_searchable.py) checks both
+engines against a direct scan. It compares identities, scores, readiness
+times, candidate ranks and outcomes. Both engines matched over 100,000
+histories with 11 probes each. A separate case crosses an archive block
+boundary with 4,609 live windows and gaps in the input positions.
+
+```sh
+SEARCHABLE_SEED=100000 SEARCHABLE_CASES=100000 python -m pytest -q tests/integration/test_searchable.py
+```
+
+On [VersionQA](../examples/versionqa.md), a NumPy scan reconstructed 52
+dated snapshots and checked every score in both top fives. We rebuilt
+the HNSW index at five search depths with two readiness schedules.
+Two runs on the same CPU produced identical traces, reports and counts
+for all ten configurations.
 
 ## Indexing delays
 
 The [repair test](../tests/integration/test_backfill_oracle.py) rebuilds
 each snapshot from the raw documents for every subset of repairs, even
 irrelevant and superseded revisions. Across 262,144 histories it tried
-49,995,168 subsets, each on nine queries. Every prefix matched the best
-overlap for its budget. The test also checked gains and tie order.
+49,962,592 subsets, each on nine queries. Every prefix matched the best
+overlap for its budget. The test also checked both initial rankings,
+gains and tie order.
 
 ```sh
-BACKFILL_CASES=262144 python -m pytest -qs tests/integration/test_backfill_oracle.py
-python -m checks.backfill --periods 131072 --limit 128
-python -m checks.backfill --periods 524288 --limit 128
+BACKFILL_SEED=262144 BACKFILL_CASES=262144 python -m pytest -qs tests/integration/test_backfill_oracle.py
+python -m checks.backfill --periods 131072 --limit 96
+python -m checks.backfill --periods 524288 --limit 96
 ```
 
 The [streaming check](../checks/backfill.py) feeds the CLI queries and
-a recorded run in reverse order. Each query has four exact targets. One
-is pending, one misses the candidate pool, one drops out and one reaches
-the user. The script checks totals and every repair entry. It uses
-one-dimensional vectors and a 128 MiB Linux address-space limit.
+a recorded run in reverse order. Of the four published targets, one is
+pending, one misses the candidate pool, one drops out and one reaches
+the user. The fifth document moves into the searchable top four and
+also reaches the user. The script checks both sets of counts and every
+repair entry under a 96 MiB Linux address-space limit.
 
 | Queries | Repairs checked | Peak CLI RSS |
 | ---: | ---: | ---: |
-| 1,048,576 | 131,072 | 43.7 MiB |
-| 4,194,304 | 524,288 | 47.1 MiB |
+| 1,048,576 | 131,072 | 46.7 MiB |
+| 4,194,304 | 524,288 | 48.0 MiB |
 
-RSS excludes filesystem cache and temporary storage. The larger run
-needs several GiB of free disk space.
+These runs use one-dimensional vectors. RSS excludes filesystem cache
+and temporary storage. Allow several GiB of free disk space.
 
 ## Archive verification
 

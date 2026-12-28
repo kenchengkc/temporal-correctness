@@ -16,7 +16,7 @@ from itertools import islice, pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from ._native import Scanner, finite_vector
 from .retrieval import (
@@ -29,6 +29,9 @@ from .retrieval import (
     _Record,
     _time,
 )
+
+if TYPE_CHECKING:
+    from ._stages import _ReadyTimes
 
 _APPLICATION = 0x52495658  # RIVX
 _FORMAT = 1
@@ -344,18 +347,28 @@ class DiskIndex:
         digest = hashlib.sha256(struct.pack("<Q", dimension))
         n = unknown = vectors = 0
         data = db.execute(
-            """SELECT r.pos,r.key,r.rev,r.at,r.deleted,p.vec
+            """SELECT r.pos,r.key,r.rev,r.at,r.deleted,p.pos,p.vec
                FROM records AS r LEFT JOIN payload AS p ON p.pos=r.pos
                ORDER BY r.pos"""
         )
-        for pos, key, rev, at, deleted, vec in data:
+        for pos, key, rev, at, deleted, payload_pos, vec in data:
             _identity(key, rev + _OFFSET)
             if at is not None:
                 _time(at)
-            if pos != n or deleted not in (0, 1) or bool(deleted) != (vec is None):
+            if (
+                type(pos) is not int
+                or pos != n
+                or type(deleted) is not int
+                or deleted not in (0, 1)
+                or bool(deleted) != (vec is None)
+            ):
                 raise ArchiveError(f"invalid record at row {n}")
             digest.update(_header(key, rev + _OFFSET, at, bool(deleted)))
             if vec is not None:
+                # SQLite can coerce a text position in this join but skip
+                # that same row when joining payload to windows during search.
+                if type(payload_pos) is not int or payload_pos != pos:
+                    raise ArchiveError(f"invalid embedding position at row {n}")
                 if not isinstance(vec, bytes) or len(vec) != 4 * dimension:
                     raise ArchiveError(f"invalid embedding size at row {n}")
                 native = vec
@@ -385,19 +398,23 @@ class DiskIndex:
 
     def _record(self, key: str, revision: int) -> _Record | None:
         row = self._connection.execute(
-            "SELECT at,deleted FROM records WHERE key COLLATE BINARY=? AND rev=?",
+            "SELECT at,deleted,pos FROM records WHERE key COLLATE BINARY=? AND rev=?",
             (key, revision - _OFFSET),
         ).fetchone()
-        return None if row is None else _Record(key, revision, row[0], bool(row[1]))
+        return None if row is None else _Record(key, revision, row[0], bool(row[1]), row[2])
 
     def _winner(self, key: str, t: int) -> _Record | None:
         row = self._connection.execute(
-            """SELECT r.rev, r.at, r.deleted
+            """SELECT r.rev, r.at, r.deleted, r.pos
                FROM windows AS w JOIN records AS r ON r.pos=w.pos
                WHERE w.key COLLATE BINARY=? AND w.first<=? ORDER BY w.first DESC LIMIT 1""",
             (key, t),
         ).fetchone()
-        return None if row is None else _Record(key, row[0] + _OFFSET, row[1], bool(row[2]))
+        return (
+            None
+            if row is None
+            else _Record(key, row[0] + _OFFSET, row[1], bool(row[2]), row[3])
+        )
 
     def count(self, cutoff: int) -> int:
         """Count live IDs without reading the embeddings."""
@@ -417,18 +434,30 @@ class DiskIndex:
         return Hit(r[0], r[1] + _OFFSET, r[2], row, score)
 
     def _scan(
-        self, packed: list[bytes], ticks: list[int], k: int
-    ) -> list[tuple[int, list[Hit]]]:
+        self,
+        packed: list[bytes],
+        ticks: list[int],
+        k: int,
+        readiness: _ReadyTimes | None = None,
+    ) -> list[tuple[int, list[Hit], list[Hit] | None]]:
         dimension = self._stats["dimension"]
         scanner = Scanner(packed, ticks, dimension, k)
         block_size = max(1, min(4096, _BLOCK_BYTES // (4 * dimension)))
         bounds = _ranges(ticks)
         cursor = self._connection.execute(_scan_sql(len(bounds) // 2), bounds)
         while block := cursor.fetchmany(block_size):
-            scanner.push(block)
-        return [
-            (n, [self._hit(i, score) for i, score in hits]) for n, hits in scanner.results()
-        ]
+            times = None if readiness is None else readiness.block([w[0] for w in block])
+            scanner.push(block, times)
+        searchable = scanner.results(searchable=True) if readiness is not None else None
+        results = []
+        for j, (n, hits) in enumerate(scanner.results()):
+            published = [self._hit(i, score) for i, score in hits]
+            ready = None
+            if searchable is not None:
+                known = {h.row: h for h in published}
+                ready = [known.get(i) or self._hit(i, score) for i, score in searchable[j][1]]
+            results.append((n, published, ready))
+        return results
 
     def iter_search(
         self,
@@ -449,7 +478,7 @@ class DiskIndex:
         while batch := list(islice(pairs, batch_size)):
             packed = [x for x, _ in batch]
             ticks = [t for _, t in batch]
-            for _, hits in self._scan(packed, ticks, k):
+            for _, hits, _ in self._scan(packed, ticks, k):
                 yield hits
 
     def search_many(

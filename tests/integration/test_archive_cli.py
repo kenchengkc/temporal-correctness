@@ -13,7 +13,15 @@ from typing import Any
 
 import pytest
 from revision_index.disk import ArchiveError, DiskIndex
-from revision_index.replay import Query, iter_replay, replay, summarize, summarize_results
+from revision_index.replay import (
+    Query,
+    Readiness,
+    Reference,
+    iter_replay,
+    replay,
+    summarize,
+    summarize_results,
+)
 from revision_index.retrieval import Document, VectorIndex
 
 FIXTURES = Path(__file__).resolve().parents[2] / "examples/retrieval"
@@ -300,3 +308,62 @@ def test_verify_rejects_real_rank_even_if_it_compares_equal(tmp_path: Path) -> N
         """)
     with DiskIndex(path) as db, pytest.raises(ArchiveError):
         db.verify()
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # The records join coerces '0' to an integer. The windows join
+        # has no numeric affinity and would silently skip this vector.
+        """
+        ALTER TABLE payload RENAME TO p;
+        CREATE TABLE payload AS SELECT '0' AS pos, vec FROM p;
+        ALTER TABLE windows RENAME TO w;
+        CREATE TABLE windows AS SELECT +pos AS pos, rank, first, last, deleted, key FROM w;
+        """,
+        """
+        ALTER TABLE records RENAME TO r;
+        CREATE TABLE records AS SELECT CAST(pos AS REAL) AS pos, key, rev, at, deleted FROM r;
+        """,
+        """
+        ALTER TABLE records RENAME TO r;
+        CREATE TABLE records AS SELECT pos, key, rev, at, CAST(deleted AS REAL) AS deleted FROM r;
+        """,
+    ],
+    ids=["text-payload-position", "real-record-position", "real-deletion-flag"],
+)
+def test_verify_rejects_coerced_record_fields(tmp_path: Path, sql: str) -> None:
+    path = tmp_path / "malformed"
+    with DiskIndex.build(path, [Document("a", 0, 1, [1])], dimension=1):
+        pass
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(sql)
+    with DiskIndex(path) as db, pytest.raises(ArchiveError):
+        db.verify()
+
+
+def test_duplicate_searchable_hit_across_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without full verification a duplicate window can cross block boundaries.
+    # The published top two stay distinct, but one observed hit could earn 2/2.
+    monkeypatch.setattr("revision_index.disk._BLOCK_BYTES", 4)
+    path = tmp_path / "malformed"
+    docs = [
+        Document("pending", 1, 0, [3]),
+        Document("runner-up", 1, 0, [1]),
+        Document("best", 1, 0, [2]),
+    ]
+    with DiskIndex.build(path, docs, dimension=1):
+        pass
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            ALTER TABLE windows RENAME TO old;
+            CREATE TABLE windows AS SELECT * FROM old;
+            INSERT INTO windows SELECT * FROM old WHERE pos=2;
+            DROP TABLE old;
+        """)
+    ready = [Readiness(d.id, 1, None if d.id == "pending" else 0) for d in docs]
+    observed = {"q": [Reference("best", 1)]}
+    with DiskIndex(path) as index, pytest.raises(ArchiveError, match="retrieval invariant"):
+        replay(index, [Query("q", 0, [1])], k=2, readiness=ready, observed=observed)

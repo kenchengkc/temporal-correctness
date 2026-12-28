@@ -10,21 +10,32 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 WIDTH = 384
 PER_BUCKET = 10
 RELEASES = 4
 
 
-def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
+@pytest.mark.parametrize("delayed", [False, True], ids=["published", "searchable"])
+def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path, delayed: bool) -> None:
     per_release = int(os.getenv("BUCKETS_PER_RELEASE", "3"))
     assert per_release > 0
     buckets = RELEASES * per_release
     n = PER_BUCKET * buckets
     origin = -(n // 2)
-    # The final input row deliberately misses the true winner. Every returned
-    # revision is visible, so only the per-period gate should reject this run.
+    # Every returned revision is visible. Only the last query misses the
+    # best searchable result, even if its published winner is still pending.
     missed = n - 1
+    last = RELEASES - 1
+    pending = (missed - last) % WIDTH
+    assert pending not in (0, 1)
+
+    def needs_fallback(i: int) -> bool:
+        return (
+            delayed and i % buckets // per_release == last and (i - last) % WIDTH == pending
+        )
+
     basis = np.eye(WIDTH, dtype=np.float32)
     keys = [f"d{i:03d}" for i in range(WIDTH)]
     slots = np.arange(WIDTH * RELEASES)
@@ -50,7 +61,14 @@ def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
     with pq.ParquetWriter(tmp_path / "queries.parquet", schema) as writer:
         for start in range(0, n, 4096):
             rows = np.arange(start, min(start + 4096, n))
-            coordinates = basis[rows % WIDTH].ravel()
+            coordinates = basis[rows % WIDTH]
+            if delayed:
+                # d000 scores 0.5, a unique second behind the pending winner.
+                mask = ((rows % buckets // per_release) == last) & (
+                    (rows - last) % WIDTH == pending
+                )
+                coordinates[mask, last] = 0.5
+            coordinates = coordinates.ravel()
             vectors = pa.FixedSizeListArray.from_arrays(coordinates, WIDTH)
             ticks = origin + (rows % buckets) * PER_BUCKET + rows // buckets
             writer.write_table(
@@ -68,7 +86,8 @@ def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
         for i in reversed(range(n)):
             revision = i % buckets // per_release
             # The source matrix rotates by one coordinate per revision.
-            key = keys[(i - revision + int(i == missed)) % WIDTH]
+            best = 0 if needs_fallback(i) else (i - revision) % WIDTH
+            key = keys[(best + int(i == missed)) % WIDTH]
             hit = {"id": key, "revision": revision}
             print(json.dumps({"id": str(i), "hits": [hit]}), file=trace)
 
@@ -93,6 +112,17 @@ def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
         "--dimension",
         str(WIDTH),
     )
+    gate = ["--min-bucket-recall", "0.95"]
+    if delayed:
+        with (tmp_path / "ready.jsonl").open("x") as schedule:
+            for rev in range(RELEASES):
+                tick = origin + rev * per_release * PER_BUCKET
+                for j, key in enumerate(keys):
+                    ready = None if (rev, j) == (last, pending) else tick
+                    print(
+                        json.dumps(dict(id=key, revision=rev, ready_at=ready)), file=schedule
+                    )
+        gate = ["--readiness", "ready.jsonl", "--min-searchable-recall", "1"]
     counts = run(
         1,
         "replay",
@@ -107,15 +137,22 @@ def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
         "1",
         "--min-recall",
         "0.95",
-        "--min-bucket-recall",
-        "0.95",
+        *gate,
         "--by-time",
         "periods.jsonl",
         "--bucket-ticks",
         str(PER_BUCKET),
     )
     assert counts["queries"] == counts["observed_hits"] == counts["as_of_hits"] == n
-    assert counts["observed_overlap"] == n - 1 and counts["observed_invalid"] == 0
+    assert counts["observed_invalid"] == 0
+    assert counts["observed_overlap"] * 100 >= 95 * n
+    if delayed:
+        assert counts["searchable_hits"] == n and counts["searchable_overlap"] == n - 1
+        assert counts["missed_hits"] == 0
+        assert counts["pending_hits"] == sum(map(needs_fallback, range(n)))
+        assert counts["observed_overlap"] == n - counts["pending_hits"]
+    else:
+        assert counts["observed_overlap"] == n - 1
     assert counts["latest_invalid"] == 3 * n // 4
     with (tmp_path / "periods.jsonl").open(encoding="utf-8") as periods:
         for j, line in zip(range(buckets), periods, strict=True):
@@ -126,9 +163,11 @@ def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path) -> None:
                 str(tick + PER_BUCKET - 1),
             )
             assert bucket["counts"]["as_of_hits"] == PER_BUCKET
-            assert bucket["counts"]["observed_overlap"] == PER_BUCKET - int(
-                j == missed % buckets
-            )
+            overlap = "searchable_overlap" if delayed else "observed_overlap"
+            assert bucket["counts"][overlap] == PER_BUCKET - int(j == missed % buckets)
+            if delayed:
+                waiting = sum(map(needs_fallback, range(j, n, buckets)))
+                assert bucket["counts"]["observed_overlap"] == PER_BUCKET - waiting
             assert bucket["observed_status"]["visible"] == PER_BUCKET
             assert bucket["latest_status"]["future"] == (
                 PER_BUCKET if j < 3 * per_release else 0

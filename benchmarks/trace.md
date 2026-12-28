@@ -140,7 +140,7 @@ the `test` extra, then run the test with a fresh base path.
 
 ```sh
 t=$(mktemp -d)
-BUCKETS_PER_RELEASE=25000 python -m pytest -q tests/integration/test_columnar_replay.py \
+BUCKETS_PER_RELEASE=25000 python -m pytest -q tests/integration/test_columnar_replay.py -k published \
   --basetemp="$t/case"
 ```
 
@@ -176,3 +176,15 @@ SHA-256 on Linux was
 `b2f130a5c2a187f717d4bd54abf485381b850c16189138ab8fe2fa6165eb8c51`.
 The data deliberately contain one error. This tests detection.
 It gives no estimate of how often retrieval fails in production.
+
+## A single wrong replacement
+
+Run the same test with `-k searchable` in a fresh directory. The final
+release withholds one vector. For each of the 652 queries that would
+rank it first, a second document scores 0.5 and all others score zero.
+The run returns that second document every time except the last.
+
+Published overlap is 999,348 / 1,000,000. All 652 missing targets are
+pending. Searchable overlap is 999,999 / 1,000,000. The test requires
+`--min-searchable-recall 1` to catch the single error and checks its
+location across all 100,000 periods.

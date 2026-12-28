@@ -43,6 +43,25 @@ fn every_partition_has_the_same_answer() {
         vector: &[1.0],
     })
     .collect();
+    // Delay one vector past its last visible tick. Another never becomes
+    // searchable even at the largest cutoff. Keep the row numbers unchanged.
+    let ready = [
+        Some(0),
+        Some(-1),
+        Some(1),
+        None,
+        Some(i64::MAX),
+        Some(i64::MIN),
+        Some(-2),
+    ];
+    let searchable: Vec<_> = windows
+        .iter()
+        .zip(ready)
+        .filter_map(|(&w, tick)| {
+            let first = tick?;
+            (first <= w.last).then_some(Window { first, ..w })
+        })
+        .collect();
     let cutoffs = [i64::MAX, 0, -1, i64::MIN, -1, 1, 0, 2, 3];
     let queries = [
         [1.0],
@@ -61,19 +80,37 @@ fn every_partition_has_the_same_answer() {
             .zip(cutoffs)
             .map(|(q, t)| reference(&windows, q, t, k))
             .collect();
+        let ready_answers: Vec<_> = queries
+            .iter()
+            .zip(cutoffs)
+            .map(|(q, t)| reference(&searchable, q, t, k))
+            .collect();
         for mask in 0..(1 << (windows.len() - 1)) {
             let mut scan = Scanner::new(&queries, &cutoffs, 1, k).unwrap();
+            let mut paired = Scanner::new(&queries, &cutoffs, 1, k).unwrap();
             let mut start = 0;
-            for i in 1..windows.len() {
-                if mask & (1 << (i - 1)) != 0 {
-                    scan.push(&windows[start..i]).unwrap();
+            for i in 1..=windows.len() {
+                if i == windows.len() || mask & (1 << (i - 1)) != 0 {
+                    let block = &windows[start..i];
+                    scan.push(block).unwrap();
+                    if block.iter().all(|w| ready[w.row] == Some(w.first)) {
+                        paired.push(block).unwrap();
+                    } else {
+                        paired.push_with_readiness(block, &ready[start..i]).unwrap();
+                    }
                     start = i;
                 }
             }
-            scan.push(&windows[start..]).unwrap();
             assert_eq!(scan.results(), answers, "k={k}, mask={mask}");
             scan.push(&[]).unwrap();
             assert_eq!(scan.results(), answers);
+            assert_eq!(scan.searchable_results(), answers);
+            assert_eq!(paired.results(), answers);
+            assert_eq!(
+                paired.searchable_results(),
+                ready_answers,
+                "k={k}, mask={mask}"
+            );
         }
     }
 }
@@ -96,6 +133,11 @@ fn rejected_blocks_do_not_mutate_saved_hits_or_counts() {
         vector: &[1.0],
         ..base
     };
+    for wrong in [&[][..], &[Some(2), None]] {
+        assert!(scan.push_with_readiness(&[replacement], wrong).is_err());
+        assert_eq!(scan.results(), original);
+        assert_eq!(scan.searchable_results(), original);
+    }
     // The invalid row is invisible to both queries. It must still be rejected.
     let bad = Window {
         row: usize::MAX,
@@ -122,7 +164,12 @@ fn rejected_blocks_do_not_mutate_saved_hits_or_counts() {
     ] {
         let error = scan.push(&[replacement, invalid]).unwrap_err();
         assert!(error.to_string().contains(&usize::MAX.to_string()));
+        assert!(
+            scan.push_with_readiness(&[replacement, invalid], &[Some(2), None])
+                .is_err()
+        );
         assert_eq!(scan.results(), original);
+        assert_eq!(scan.searchable_results(), original);
     }
     scan.push(&[replacement]).unwrap();
     assert_eq!(
@@ -227,6 +274,11 @@ fn varying_batch_widths_match_full_sort_and_interval_tree() {
         for i in 1..windows.len() {
             windows.swap(i, (next() as usize) % (i + 1));
         }
+        let ready: Vec<_> = starts
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| (i % 5 != 0).then_some(t + (i % 13) as i64))
+            .collect();
         let cutoffs: Vec<_> = (0..queries.len())
             .map(|i| match i % 7 {
                 0 | 4 => i64::MAX,
@@ -237,21 +289,34 @@ fn varying_batch_widths_match_full_sort_and_interval_tree() {
         for width in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 65] {
             let k = 1 + (next() as usize) % 48;
             let mut scan = Scanner::new(&queries[..width], &cutoffs[..width], d, k).unwrap();
+            let mut paired = Scanner::new(&queries[..width], &cutoffs[..width], d, k).unwrap();
             for block in windows.chunks(1 + (next() as usize) % 19) {
                 scan.push(block).unwrap();
+                let ticks: Vec<_> = block.iter().map(|w| ready[w.row]).collect();
+                paired.push_with_readiness(block, &ticks).unwrap();
             }
             let results = scan.results();
+            assert_eq!(paired.results(), results);
+            let searchable = paired.searchable_results();
             assert_eq!(results.len(), width);
             for (i, (visible, hits)) in results.into_iter().enumerate() {
                 let t = cutoffs[i];
                 let q = &queries[i];
-                let (expected_count, expected) = reference(&windows, q, t, k);
+                let (expected_count, mut all) = reference(&windows, q, t, usize::MAX);
                 assert_eq!(visible, expected_count);
-                assert_eq!(hits, expected);
+                assert_eq!(hits, all[..k.min(all.len())]);
                 assert_eq!(hits, index.search(q, t, k).unwrap());
-                for (actual, expected) in hits.iter().zip(expected) {
+                for (actual, expected) in hits.iter().zip(&all) {
                     assert_eq!(actual.score.to_bits(), expected.score.to_bits());
                 }
+                all.retain(|h| ready[h.row].is_some_and(|tick| tick <= t));
+                let count = all.len();
+                all.truncate(k);
+                assert_eq!(searchable[i], (count, all));
+                assert_eq!(
+                    searchable[i].1,
+                    index.search_with_readiness(q, t, k, &ready).unwrap().1
+                );
             }
         }
     }

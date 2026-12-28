@@ -70,9 +70,10 @@ def _trial(seed: int) -> int:
     source = [_rank(docs, q, k, ready, frozenset(ready)) for q in queries]
     # Some runs deliberately drop half the searchable hits. A repair plan must
     # depend on the source and readiness clocks, irrespective of search quality.
+    searchable = [_rank(docs, q, k, ready, frozenset()) for q in queries]
     observed = {
-        q.id: [Reference(*key) for key in _rank(docs, q, k, ready, frozenset())[::2]]
-        for q in queries
+        q.id: [Reference(*key) for key in hits[::2]]
+        for q, hits in zip(queries, searchable, strict=True)
     }
     report = replay(
         VectorIndex(docs, dimension=2),
@@ -82,8 +83,9 @@ def _trial(seed: int) -> int:
         observed=observed if seed % 2 else None,
         batch_size=rng.choice([1, 4, 16]),
     )
-    for expected, row in zip(source, report["queries"], strict=True):
+    for expected, available, row in zip(source, searchable, report["queries"], strict=True):
         assert [(h["id"], int(h["revision"])) for h in row["as_of"]] == expected
+        assert [(h["id"], int(h["revision"])) for h in row["searchable"]] == available
 
     # Include even irrelevant and superseded revisions in the competing plans.
     hits = {}

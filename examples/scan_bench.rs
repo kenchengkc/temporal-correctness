@@ -1,5 +1,5 @@
-//! CPU-only streaming kernel benchmark. One warm-up, then one recorded
-//! sample per case. Repeat the executable to interleave different builds.
+//! CPU-only streaming kernel benchmark. Pass --readiness to compare
+//! computing both rankings in one scan with two independent scans.
 //! Generation, reference scoring, I/O and Python overhead are outside timing.
 use revision_index::scan::{Scanner, Window};
 use revision_index::{Document, VectorIndex};
@@ -28,7 +28,7 @@ impl Generator {
     }
 }
 
-fn run(depth: usize, width: usize, paired: bool) {
+fn run(depth: usize, width: usize, paired: bool, readiness: bool) {
     let mut rng = Generator(20261227);
     let vectors = rng.floats(ROWS * D);
     let ids: Vec<_> = (0..ROWS / depth).map(|i| format!("d{i:04}")).collect();
@@ -77,6 +77,13 @@ fn run(depth: usize, width: usize, paired: bool) {
         .zip(&times)
         .map(|(q, &t)| (index.count(t), index.search(q, t, K).unwrap()))
         .collect();
+    let matches: usize = expected.iter().map(|r| r.0).sum();
+    let kind = if paired { "paired" } else { "history" };
+    let label = format!("{kind},{depth},{width},{matches}");
+    if readiness {
+        compare(&queries, &times, &windows, &expected, &label);
+        return;
+    }
     for pass in 0..2 {
         let start = Instant::now();
         let mut scan = Scanner::new(black_box(&queries), &times, D, K).unwrap();
@@ -92,20 +99,73 @@ fn run(depth: usize, width: usize, paired: bool) {
             }
         }
         if pass == 1 {
-            let matches: usize = results.iter().map(|r| r.0).sum();
-            let kind = if paired { "paired" } else { "history" };
-            println!("{kind},{depth},{width},{matches},{}", elapsed.as_nanos());
+            println!("{label},{}", elapsed.as_nanos());
         }
     }
 }
 
+fn compare(
+    queries: &[Vec<f32>],
+    times: &[i64],
+    windows: &[Window<'_>],
+    expected: &[(usize, Vec<revision_index::Hit>)],
+    label: &str,
+) {
+    // Give the two-scan baseline its clipped windows for free.
+    let mut ready = Vec::new();
+    let mut clipped = Vec::new();
+    for &w in windows {
+        let first = w.first + (w.row * 31 % 500) as i64;
+        let tick = (!w.row.is_multiple_of(8)).then_some(first);
+        ready.push(tick);
+        if tick.is_some() && first <= w.last {
+            clipped.push(Window { first, ..w });
+        }
+    }
+    let single = || {
+        let mut scan = Scanner::new(queries, times, D, K).unwrap();
+        for (block, ticks) in windows.chunks(BLOCK).zip(ready.chunks(BLOCK)) {
+            scan.push_with_readiness(block, ticks).unwrap();
+        }
+        (scan.results(), scan.searchable_results())
+    };
+    let scan = |input: &[Window<'_>]| {
+        let mut scan = Scanner::new(queries, times, D, K).unwrap();
+        for block in input.chunks(BLOCK) {
+            scan.push(block).unwrap();
+        }
+        scan.results()
+    };
+    let separate = || (scan(windows), scan(&clipped));
+    let reference = separate();
+    assert_eq!(reference.0, expected);
+    assert_eq!(single(), reference);
+    // Run in both orders after warm-up. Compare outputs outside timing.
+    for reverse in [false, true] {
+        let mut samples = [0; 2];
+        for two in [reverse, !reverse] {
+            let start = Instant::now();
+            let result = black_box(if two { separate() } else { single() });
+            samples[usize::from(two)] = start.elapsed().as_nanos();
+            assert_eq!(result, reference);
+        }
+        println!("{label},{},{}", samples[0], samples[1]);
+    }
+}
+
 fn main() {
-    println!("workload,versions_per_id,queries,visible_pairs,elapsed_ns");
+    let readiness = std::env::args().nth(1).as_deref() == Some("--readiness");
+    let columns = if readiness {
+        "one_pass_ns,two_pass_ns"
+    } else {
+        "elapsed_ns"
+    };
+    println!("workload,versions_per_id,queries,visible_pairs,{columns}");
     for depth in [1, 4, 64] {
         for width in [1, 7, 64, 127] {
-            run(depth, width, false);
+            run(depth, width, false, readiness);
         }
-        run(depth, 128, true);
-        run(depth, 256, true);
+        run(depth, 128, true, readiness);
+        run(depth, 256, true, readiness);
     }
 }

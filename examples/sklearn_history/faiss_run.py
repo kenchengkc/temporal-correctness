@@ -45,7 +45,10 @@ def trace(
     historical: bool,
     delayed: bool = False,
     readiness: list[Row] | None = None,
+    ef_search: int | None = None,
 ) -> list[Row]:
+    if ef_search is not None and ef_search < 5:
+        raise ValueError("ef_search must be at least k (5)")
     ready = None
     if readiness is not None:
         if not historical or delayed:
@@ -93,13 +96,18 @@ def trace(
         matrix = _matrix(live)
         if matrix.shape[1] != vectors.shape[1]:
             raise ValueError("document and query dimensions differ")
-        index = faiss.IndexFlatIP(matrix.shape[1])
+        if ef_search is None:
+            index = faiss.IndexFlatIP(matrix.shape[1])
+        else:
+            index = faiss.IndexHNSWFlat(matrix.shape[1], 16, faiss.METRIC_INNER_PRODUCT)
+            index.hnsw.efConstruction = 80
+            index.hnsw.efSearch = ef_search
         index.add(matrix)
         scores, matches = index.search(vectors[positions], min(5, len(live)))
         if (matches < 0).any() or not np.isfinite(scores).all():
             raise ValueError("Faiss returned missing hits or non-finite scores")
         # A Faiss integer label is local to this snapshot. Preserve the exact
-        # document revision for auditing after the flat index is discarded.
+        # document revision for auditing after the index is discarded.
         for i, labels in zip(positions, matches, strict=True):
             result[i]["hits"] = [
                 {"id": live[j]["id"], "revision": live[j]["revision"]} for j in labels
@@ -116,6 +124,9 @@ def main() -> None:
     parser.add_argument(
         "--readiness", type=Path, help="JSONL readiness log for historical mode"
     )
+    parser.add_argument(
+        "--ef-search", type=int, help="use HNSW at this search depth (default: exact)"
+    )
     parser.add_argument("--out", required=True, type=Path, help="new JSONL file")
     args = parser.parse_args()
     faiss.omp_set_num_threads(1)
@@ -126,6 +137,7 @@ def main() -> None:
             historical=args.mode != "final",
             delayed=args.mode == "delayed",
             readiness=_read(args.readiness) if args.readiness else None,
+            ef_search=args.ef_search,
         )
         with args.out.open("x", encoding="utf-8") as f:
             for row in rows:

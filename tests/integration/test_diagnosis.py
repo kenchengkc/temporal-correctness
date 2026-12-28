@@ -83,6 +83,9 @@ def test_stage_order_and_spill(tmp_path: Path) -> None:
         "missed_hits": 1,
         "candidate_hits": 2,
         "candidate_invalid": 0,
+        "searchable_hits": 3,
+        "searchable_overlap": 1,
+        "searchable_candidate_overlap": 2,
     }
     hits = rows[0]["as_of"]
     assert [h["outcome"] for h in hits] == ["pending", "dropped", "missed"]
@@ -220,9 +223,13 @@ def test_example_and_export_modes(tmp_path: Path) -> None:
     totals = _cli(0, *args, "--out", full)
     assert totals["missed_hits"] == totals["dropped_hits"] == totals["pending_hits"] == 1
     assert totals["observed_overlap"] == 3 and totals["as_of_hits"] == 6
+    assert totals["searchable_overlap"] == 3 and totals["searchable_hits"] == 5
+    assert totals["searchable_candidate_overlap"] == 4
     assert _cli(1, *args, "--backfill", steps, "--min-recall", "0.51") == totals
     assert json.loads(full.read_bytes())["backfill"] == [json.loads(steps.read_bytes())]
     assert _cli(0, *args, "--by-time", buckets) == totals
+    assert _cli(0, *args, "--min-recall", "0.5", "--min-searchable-recall", "0.6") == totals
+    assert _cli(1, *args, "--min-searchable-recall", "0.60000000000000001") == totals
     assert len(buckets.read_bytes().splitlines()) == 3
     _cli(2, *args, "--backfill", steps)
     _cli(2, *args, "--backfill", tmp_path / "other", "--jsonl", tmp_path / "rows")
@@ -237,3 +244,17 @@ def test_no_partial_plan_after_late_failure(tmp_path: Path) -> None:
     _cli(2, docs, qs, "--candidates", log, "--out", out)
     assert not out.exists()
     assert not list(tmp_path.glob(".revision-report-*"))
+
+
+def test_searchable_gate_requires_trace_and_nonempty_reference(tmp_path: Path) -> None:
+    d, q, r, t, out = (tmp_path / name for name in ("d", "q", "r", "t", "out"))
+    d.write_text('{"id":"x","revision":1,"available_at":0,"vector":[1]}')
+    q.write_text('{"id":"q","cutoff":0,"vector":[1]}')
+    r.write_text('{"id":"x","revision":1,"ready_at":null}')
+    t.write_text('{"id":"q","hits":[]}')
+    args = (d, q, "--min-searchable-recall", "0", "--jsonl", out)
+    _cli(2, *args, "--run", t)
+    _cli(2, *args, "--readiness", r)
+    _cli(2, *args, "--run", t, "--readiness", r)
+    assert not out.exists()
+    assert _cli(0, d, q, "--run", t, "--readiness", r)["searchable_hits"] == 0

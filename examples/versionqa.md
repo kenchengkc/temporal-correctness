@@ -17,6 +17,27 @@ date under the same encoder. This made 5,112 of 18,935 chunk revisions
 ready immediately and recovered 32 hits. Same-day duplicates still wait.
 The cache never reuses an older revision ID.
 
+## When published recall stays at zero
+
+We rebuilt a Faiss HNSW index for each date using the next-day schedule
+without a cache. On 25 questions with five searchable alternatives,
+every published target was pending.
+For `versionqa-32`, increasing `efSearch` from 5 to 10 changed searchable
+overlap from 0/5 to 5/5. Both runs returned five valid revisions.
+
+| `efSearch` | Published hits / 485 | Searchable hits / 480 | Searchable hits on the 25 questions / 125 |
+| ---: | ---: | ---: | ---: |
+| 5 | 148 | 354 | 90 |
+| 10 | 166 | 410 | 109 |
+| 20 | 182 | 446 | 119 |
+| 40 | 188 | 466 | 121 |
+| 80 | 193 | 475 | 123 |
+| Flat search | 196 | 480 | 125 |
+
+One question had no searchable documents, leaving 480 searchable targets.
+Search depth changes which ready vectors Faiss finds. It cannot recover
+the 289 pending hits.
+
 ## What the dates mean
 
 The [adapter](versionqa.py) takes the date in each version-specific content
@@ -24,8 +45,9 @@ question as the cutoff. A dated snapshot replaces all numbered chunk slots
 in that document. A shorter version deletes its old tail. This produced 59
 deletions. Edits and deletions take effect before vector readiness.
 
-Each run uses MiniLM and Faiss `IndexFlatIP`. Recall counts exact
-ID–revision pairs, ignoring order. On `versionqa-280` three equal scores
+The indexing policy comparison uses MiniLM and Faiss `IndexFlatIP`.
+Recall counts exact ID–revision pairs, ignoring order. On `versionqa-280`
+three equal scores
 changed the order without changing the set. Using only the final corpus
 would return 376 revisions dated after the question.
 
@@ -56,6 +78,22 @@ For immediate indexing, omit `--readiness` from both commands and use new
 output paths. The reports include [repair plans](../docs/diagnosis.md).
 To count full lists with zero overlap, select queries with five observed
 hits and no `retrieved` outcome in `as_of`.
+
+To repeat the search-depth comparison, use the same inputs. The script
+builds `IndexHNSWFlat` with inner product, M = 16, `efConstruction` = 80
+and one CPU thread. Results can vary across builds.
+
+```sh
+for ef in 5 10 20 40 80; do
+  python -m examples.sklearn_history.faiss_run "$d" --mode historical \
+    --readiness "$d/ready.jsonl" --ef-search "$ef" --out "$d/hnsw-$ef.jsonl"
+  revision-replay "$d/docs.ri" "$d/queries.jsonl" --archive \
+    --readiness "$d/ready.jsonl" --run "$d/hnsw-$ef.jsonl" --out "$d/hnsw-$ef.json"
+done
+```
+
+For the last column, sum `stages.searchable_overlap` where
+`stages.pending_hits` and `stages.searchable_hits` both equal five.
 
 The dataset accompanies Stuhlmann et al., [VersionRAG](https://arxiv.org/abs/2510.08109).
 Questions and chunking are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
