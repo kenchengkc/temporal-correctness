@@ -124,18 +124,25 @@ for stem in ("documents", "queries"):
     frame.with_columns(pl.col("vector").cast(dtype)).write_parquet(
         data / f"{stem}.parquet", row_group_size=37
     )
+    if stem == "documents":
+        tick = pl.col("available_at")
+        frame.filter(pl.col("vector").is_not_null()).select(
+            "id", "revision", pl.when(tick < tick.max()).then(tick).alias("ready_at")
+        ).write_ndjson(data / "readiness.jsonl")
 ```
 
 The [Faiss run](../examples/sklearn_history/delayed.jsonl) withheld
-embeddings for the last release. Overall recall passed 95%, but the
-last release fell below that threshold. The per-release check exits
-with 1 and writes all seven intervals.
+embeddings for the last release. The schedule above sets `ready_at` to
+null for those vectors. Faiss found every searchable hit. Published
+recall fell below 95% in the last release, so the per-release check
+exits with 1 and writes all seven intervals.
 
 ```sh
 d=sklearn-run
 revision-archive build "$d/documents.parquet" "$d/columnar.ri" --dimension 384 --parquet
 revision-replay "$d/columnar.ri" "$d/queries.parquet" --archive --verify --parquet \
   -k 5 --run examples/sklearn_history/delayed.jsonl --by-time "$d/buckets.jsonl" \
+  --readiness "$d/readiness.jsonl" --min-searchable-recall 1 \
   --batch-size 17 --min-bucket-recall 0.95
 ```
 

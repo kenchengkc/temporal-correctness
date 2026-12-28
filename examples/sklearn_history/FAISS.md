@@ -36,12 +36,15 @@ We built an eight-list [Faiss IVF index](https://github.com/facebookresearch/fai
 over the 416 ready vectors. Probing more lists fixed the search misses.
 All 35 pending hits remained out of reach.
 
-| Lists probed | Pending | Search misses | Recovered out of 150 |
+| Lists probed | Pending | Published hits / 150 | Searchable hits / 150 |
 | ---: | ---: | ---: | ---: |
-| 1 | 35 | 31 | 84 |
-| 2 | 35 | 12 | 103 |
-| 4 | 35 | 1 | 114 |
-| 8 | 35 | 0 | 115 |
+| 1 | 35 | 84 | 114 |
+| 2 | 35 | 103 | 137 |
+| 4 | 35 | 114 | 148 |
+| 8 | 35 | 115 | 150 |
+
+With four probes, Faiss missed one ready member of the published top
+five and one alternative that moved up when a vector was pending.
 
 Next we ranked the delayed vectors by [recoverable hits](../../docs/diagnosis.md).
 We rebuilt `IndexFlatIP` after each addition. All 22 useful additions
@@ -90,6 +93,7 @@ revision-replay "$d/documents.jsonl" "$d/queries.jsonl" \
   --run "$d/historical.jsonl" --min-recall 1
 revision-replay "$d/documents.jsonl" "$d/queries.jsonl" \
   --run "$d/delayed.jsonl" --min-recall 0.95 \
+  --readiness "$d/repair/ready.jsonl" --min-searchable-recall 1 \
   --by-time "$d/periods.jsonl" --min-bucket-recall 0.95
 ```
 

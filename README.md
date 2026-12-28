@@ -5,32 +5,34 @@
 
 **Which documents should your retriever have found when the question was asked?**
 
-Revision Index replays a search against the document versions available at
-that moment. It checks a recorded run against exact top-k results, shows
-where hits went missing and ranks delayed embeddings by how many hits they
-could recover. It runs locally in Rust and Python.
+Revision Index replays a recorded search against two exact rankings.
+**Published** ranks the document versions current at query time.
+**Searchable** ranks only those whose embeddings were ready. The Rust
+engine computes both in one pass. Use the Python API or CLI to trace
+missing hits to indexing, candidate search or final selection.
 
-[Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/720d9972e785b4a6477ccd729ff4343fda74a9ad/report.html) · [Audit a run](docs/retrieval.md) · [Contribute](CONTRIBUTING.md)
+[Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html) · [Audit a run](docs/retrieval.md) · [Contribute](CONTRIBUTING.md)
 
 ## A delayed batch in Faiss
 
 We replayed 30 questions across seven scikit-learn releases with MiniLM
-and Faiss. We held back 52 embeddings in the last release. Every returned
-revision was valid. Recall@5 was **96.7% overall and 76.7% on that release**.
+and Faiss. We held back 52 embeddings in the last release. Faiss found
+**150/150 searchable hits** on that release, but only **115/150 published
+hits**. Delayed embeddings accounted for all 35 misses.
 
-[![The release chart and the effect of restoring 15 embeddings](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/720d9972e785b4a6477ccd729ff4343fda74a9ad/preview.png)](https://github.com/kenchengkc/temporal-correctness/raw/720d9972e785b4a6477ccd729ff4343fda74a9ad/report.html)
+[![The release chart and the effect of restoring 15 embeddings](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/05aa1ad2257be1af3a9e7c7910133b3330ad4602/preview.png)](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html)
 
 Open the demo, select **1.7.2** and move the slider to **15**. Restoring
 those embeddings recovered 143 of 150 exact hits, up from 115. We rebuilt
 the index after each repair. With each question held out in turn, the
 same budget recovered 134 hits. [Reproduce the experiment](examples/sklearn_history/FAISS.md).
 
-Recall here measures agreement with exact search on the same embeddings.
-It does not measure answer quality.
-
-In a [second study on VersionQA](examples/versionqa.md), a simulated
-one-day delay left 96 questions with five valid results each. For 25 of
-those questions, **all five exact hits were missing**.
+Search quality can also change while published recall stays flat. On
+[VersionQA](examples/versionqa.md), 25 questions had five pending targets
+and five searchable alternatives. Raising Faiss HNSW `efSearch` from 5 to 10
+improved searchable hits from **90 to 109 out of 125** on those questions.
+Published hits stayed at zero. Both measures compare document IDs and
+revisions with exact search. Neither measures answer quality.
 
 ## Try three failures
 
@@ -45,7 +47,7 @@ revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
   --run "$d/served.jsonl" --html diagnosis.html
 ```
 
-Open `diagnosis.html`. The retriever recovered three of six exact hits.
+Open `diagnosis.html`. The retriever recovered three of six published hits.
 One embedding was still pending. Search missed another. A third made
 the candidate list but fell out of the final results.
 [How the diagnosis works](docs/diagnosis.md).
