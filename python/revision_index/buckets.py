@@ -22,14 +22,14 @@ class Bucket(TypedDict):
     observed_status: NotRequired[dict[Status, int]]
 
 
-def _empty(slot: int, width: int, observed: bool) -> Bucket:
+def _empty(slot: int, width: int, row: Result) -> Bucket:
     result = Bucket(
         first=str(max(MIN_TICK, slot * width)),
         last=str(min(MAX_TICK, (slot + 1) * width - 1)),
-        counts=_empty_counts(observed),
+        counts=_empty_counts(row),
         latest_status=dict.fromkeys(get_args(Status), 0),
     )
-    if observed:
+    if "observed" in row:
         result["observed_status"] = dict.fromkeys(get_args(Status), 0)
     return result
 
@@ -54,10 +54,10 @@ def summarize_by_time(rows: Iterable[Result], *, bucket_ticks: int = 1) -> Itera
             )
             pending.clear()
 
-        observed: bool | None = None
+        first: Result | None = None
         for row in rows:
-            if observed is None:
-                observed = "observed" in row
+            if first is None:
+                first = row
             cutoff = int(row["cutoff"])
             _integer(cutoff, "cutoff", MIN_TICK, MAX_TICK)
             # Python floor division puts tick -1 in the preceding interval.
@@ -70,7 +70,7 @@ def summarize_by_time(rows: Iterable[Result], *, bucket_ticks: int = 1) -> Itera
                     "SELECT data FROM buckets WHERE slot=?", (slot,)
                 ).fetchone()
                 pending[slot] = (
-                    _empty(slot, bucket_ticks, observed)
+                    _empty(slot, bucket_ticks, first)
                     if stored is None
                     else json.loads(stored[0])
                 )
@@ -81,7 +81,7 @@ def summarize_by_time(rows: Iterable[Result], *, bucket_ticks: int = 1) -> Itera
             if "observed" in row:
                 for hit in row["observed"]:
                     bucket["observed_status"][hit["status"]] += 1
-        if observed is None:
+        if first is None:
             raise ValueError("expected at least one result")
         flush()
         for (data,) in db.execute("SELECT data FROM buckets ORDER BY slot"):

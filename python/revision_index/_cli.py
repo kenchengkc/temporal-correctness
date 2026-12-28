@@ -6,9 +6,12 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .retrieval import Document
+
+if TYPE_CHECKING:
+    from .replay import Query
 
 INPUT_ERRORS = (
     ImportError,
@@ -58,3 +61,13 @@ def read_documents(path: Path, *, parquet: bool) -> Iterator[Document]:
 
         return documents(path)
     return (Document(**row) for row in _rows(path))
+
+
+def read_queries(path: Path, *, parquet: bool) -> Iterator[Query]:
+    from .replay import Query
+
+    if parquet:
+        from .parquet import queries
+
+        return queries(path)
+    return (Query(**row) for row in _rows(path))

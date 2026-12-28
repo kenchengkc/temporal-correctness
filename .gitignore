@@ -21,7 +21,10 @@ __pycache__/
 /.replay-cache/
 /gdp-demo/
 /sklearn-run/
+/versionqa-run/
 /demo.html
+/diagnosis.html
+/plan.jsonl
 /demo.json
 /study.html
 /*.ri

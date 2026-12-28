@@ -10,7 +10,7 @@ first appears in 1.6.1. The opposite happens with
 
 A fixed MiniLM encoder embedded 30 questions and 864 revisions of API
 summaries. We replayed the same questions against seven releases. The
-[offline report](https://github.com/kenchengkc/temporal-correctness/raw/fc2773da53807576685d823663dff9adf132b0e6/docs/retrieval.html)
+[offline report](https://github.com/kenchengkc/temporal-correctness/raw/720d9972e785b4a6477ccd729ff4343fda74a9ad/report.html)
 lets you inspect all 210 ranked lists. Search for `legacy-roc`. In 1.1.3
 the older plotting function ranks first. By the final snapshot it is gone,
 so no amount of searching that snapshot will recover it.
@@ -72,9 +72,9 @@ with the current HTML template. This needs no model, network or ML packages.
 python -m examples.sklearn_history.report > study.html
 ```
 
-Open `study.html` in a browser. Only the report data is stored in the
-checkout. The download above preserves the original viewer. There is no
-need to regenerate the data when editing the template.
+Open `study.html` and select 1.7.2. The viewer starts on the delayed
+Faiss trace. Switch to **Latest** to compare it with the final corpus.
+See [the repair experiment](FAISS.md#what-to-fix-first).
 
 ## Reproduce the experiment
 
@@ -95,11 +95,13 @@ revision-replay sklearn-run/documents.jsonl sklearn-run/queries.jsonl \
   --out sklearn-run/report.json
 ```
 
-To compare a rerun to the saved rankings, run
-`gzip -dc examples/sklearn_history/report.json.gz | cmp - sklearn-run/report.json`.
-The snapshot is the CLI's JSON output compressed with `gzip -n -9`.
+The commands above reproduce the exact reference. To rebuild the saved
+report, run the [Faiss experiment](FAISS.md#reproduce) and pass
+`--run sklearn-run/delayed.jsonl --readiness sklearn-run/repair/ready.jsonl`
+to the same replay command with new output paths. The saved file is the
+CLI's JSON compressed with `gzip -n -9`.
 
-[The encoder](__main__.py) pins the
+[The encoder](../minilm.py) pins the
 [MiniLM checkpoint](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
 and checks each downloaded file before loading local safetensors. The same
 six-layer model encodes both sides, truncating at 256 tokens, averaging
@@ -109,12 +111,10 @@ Revision Index widens each float32 pair to float64 before multiplication
 and adds the products in coordinate order. The NumPy reference uses
 cumulative sums to enforce that order.
 
-Two runs in separate environments on the same Linux x86-64 host with CPython 3.12.16 produced
-byte-identical embedding files and HTML reports. Different hardware or
-library versions can shift scores near ties. Run the study without
-`--check` to print your own counts. The offline CI test verifies the
-saved rankings against questions, release clocks and aggregate counts.
-It also checks that rendering the current viewer preserves those rankings.
+On a second Linux x86-64 CPU, all 1,050 ranked identities matched.
+The largest absolute difference in a historical hit score was below
+0.00000033. Hardware and library versions can affect close rankings.
+Use `--check` to compare counts. Run without it to inspect any differences.
 
 ## Reconstruct the corpus
 

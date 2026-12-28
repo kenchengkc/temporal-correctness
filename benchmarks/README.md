@@ -6,6 +6,7 @@ The small checks below use synthetic data and run offline.
 
 ```sh
 python -m benchmarks.disk smoke --verify --repeats 1
+python -m benchmarks.windows --repeats 1
 python -m benchmarks.trace --check-rows
 python -m benchmarks.compare smoke --repeats 1
 ```
@@ -13,11 +14,11 @@ python -m benchmarks.compare smoke --repeats 1
 | Question | Method and results |
 | --- | --- |
 | How much memory does a large corpus need? | [Archive construction, scanning and verification](disk.md) |
+| Can the archive skip revisions between query dates? | [Sparse cutoffs](disk.md#sparse-cutoffs) |
 | What happens as the number of queries grows? | [Replay and trace alignment](trace.md) |
 | When is a batch faster than a single query? | [Rust scanner](scan.md) |
 | How does history depth affect retrieval? | [Interval tree versus per-document search](retrieval.md) |
 | How fast are feature lookups? | [Rust, Polars and DuckDB](joins.md) |
 
-Each page links to the original measurements at a fixed commit. Keep
-local runs in an ignored directory such as `target/benchmarks/`. Record
+Keep local runs in an ignored directory such as `target/benchmarks/`. Record
 the commit, environment, workload and repetitions when reporting a change.

@@ -56,6 +56,36 @@ batch 16 first and left the filesystem cache intact between workers.
 The numbers include storage and scheduling effects. They cannot predict
 the gain from a given batch size on a different machine.
 
+## Sparse cutoffs
+
+If a batch asks about January and December, revisions visible only in
+June cannot affect its results. The [archive reader](../docs/archive.md)
+skips those vectors before passing rows from SQLite to Rust.
+
+The [benchmark](windows.py) searches 1,048,576 revisions of 16,384 IDs.
+Each ID has 64 releases and 384 coordinates per vector. Each batch asks
+64 questions for the top ten hits, with dates spread across the history.
+The control scans one interval from the earliest cutoff to the latest.
+
+| Distinct dates | Control vectors | Selected vectors | Control median | New median |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 1,048,576 | 32,768 | 3.153 s | 0.740 s |
+| 8 | 1,048,576 | 131,072 | 3.231 s | 1.299 s |
+| 64 | 1,048,576 | 1,048,576 | 4.168 s | 3.951 s |
+
+Both paths returned identical IDs, revisions, row positions and scores.
+Vector counts measure SQL result rows. The reader still scans window
+metadata. At 64 dates both paths use the same SQL, so the timing
+difference there reflects run-to-run variation.
+
+We alternated the order of 11 repetitions after one warmup pair on a
+shared Linux VM with a Xeon Platinum 8573C, CPython 3.12.16, SQLite
+3.55.0 and NumPy 2.5.5. The filesystem cache stayed warm.
+
+```sh
+python -m benchmarks.windows --keys 16384 --repeats 11
+```
+
 ## CPU measurements
 
 [Raw samples and checksums](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/disk-results.jsonl) from

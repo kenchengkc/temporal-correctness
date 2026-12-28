@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections import defaultdict
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from revision_index import replay_cli
 from revision_index.replay import Query, Reference, render_html, replay, summarize
 from revision_index.retrieval import MAX_TICK, MIN_TICK, Document, VectorIndex
 
@@ -189,6 +191,48 @@ def test_cli_no_partial_output_or_silent_overwrite(tmp_path: Path) -> None:
         output.unlink()
     assert _run(*inputs, "--html", page, "--out", page).returncode == 2
     assert not page.exists()
+
+
+@pytest.mark.parametrize("replace_first", [True, False])
+def test_publish_closed_reports_without_clobbering_concurrent_writers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace_first: bool
+) -> None:
+    page, data = tmp_path / "page", tmp_path / "data"
+    argv = [
+        "revision-replay",
+        str(DEMO / "documents.jsonl"),
+        str(DEMO / "queries.jsonl"),
+        "--html",
+        str(page),
+        "--out",
+        str(data),
+    ]
+    link = os.link
+
+    def concurrent_write(source: Path, path: Path) -> None:
+        if path == page:
+            assert not page.exists() and not data.exists()
+            assert source.read_text().strip().endswith("</html>")
+        else:
+            assert path == data and page.exists()
+            assert len(json.loads(source.read_text())["queries"]) == 3
+            data.write_text("other writer")
+            if replace_first:
+                page.unlink()
+                page.write_text("replacement")
+        link(source, path)
+
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(os, "link", concurrent_write)
+    with pytest.raises(SystemExit) as exc:
+        replay_cli.main()
+    assert exc.value.code == 2
+    assert data.read_text() == "other writer"
+    if replace_first:
+        assert page.read_text() == "replacement"
+    else:
+        assert not page.exists()
+    assert not list(tmp_path.glob(".revision-report-*"))
 
 
 def test_cli_reject_duplicate_json_keys_and_empty_expected_recall(tmp_path: Path) -> None:

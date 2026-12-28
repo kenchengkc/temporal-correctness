@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 from collections.abc import Iterator
+from itertools import combinations_with_replacement
 from pathlib import Path
 
 import pytest
@@ -228,3 +229,68 @@ def test_absent_and_truncated_archives(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         DiskIndex(path)
     assert path.stat().st_size == 10
+
+
+def test_every_window_and_cutoff_subset(tmp_path: Path) -> None:
+    from revision_index.disk import _ranges, _scan_sql
+
+    # A revision and an optional deletion realize every closed interval.
+    ticks = [MIN, MIN + 1, -1, 0, 8, MAX - 1, MAX]
+    if os.getenv("FULL_WINDOWS") == "1":
+        ticks = sorted(ticks + [-10000, -420, -11, -7, -2, 1, 2, 7, 10])
+    docs: list[Document] = []
+    intervals = {}
+    for lo, hi in combinations_with_replacement(ticks, 2):
+        key = str(len(docs))
+        intervals[len(docs)] = lo, hi
+        docs.append(Document(key, 1, lo, [1]))
+        if hi < MAX:
+            docs.append(Document(key, 2, hi + 1, None))
+
+    with DiskIndex.build(tmp_path / "windows", docs, dimension=1) as db:
+        for mask in range(1, 1 << len(ticks)):
+            probes = [t for i, t in enumerate(ticks) if mask & (1 << i)]
+            bounds = _ranges(probes)
+            rows = db._connection.execute(_scan_sql(len(bounds) // 2), bounds)
+            assert [r[0] for r in rows] == [
+                pos
+                for pos, (lo, hi) in intervals.items()
+                if any(lo <= t <= hi for t in probes)
+            ]
+
+
+def test_prune_only_windows_that_miss_every_cutoff(tmp_path: Path) -> None:
+    from revision_index.disk import _MAX_RANGES, _ranges, _scan_sql
+
+    history = [Document("rev", t, t, [1]) for t in range(600)] + [
+        Document("all", 1, MIN, [2]),
+        Document("tail", 1, MAX, [3]),
+        Document("deleted", 1, 20, [4]),
+        Document("deleted", 2, 40, None),
+    ]
+    with DiskIndex.build(tmp_path / "intervals", history, dimension=1) as db:
+        rng = random.Random(843)
+        # Cover both ends of every branch, singleton probes, and coalescing
+        # when the number of gaps exceeds the SQL parameter budget.
+        for n in [1, 2, 4, 7, 31, 64, 126, 127, 128, 129, 200]:
+            ticks = [MIN, 21, 20, 20, 19, 40, MAX] + rng.sample(range(50, 600, 2), n)
+            rng.shuffle(ticks)
+            bounds = _ranges(ticks)
+            ranges = len(bounds) // 2
+            assert ranges <= _MAX_RANGES
+            filtered = list(db._connection.execute(_scan_sql(ranges), bounds))
+            ids = [r[0] for r in filtered]
+            expected = {t for t in ticks if 0 <= t < 600} | {599, 600, 601, 602}
+            assert expected.issubset(ids)
+            if n + 4 <= _MAX_RANGES:
+                assert ids == sorted(expected)
+            # A large batch may return extra rows from SQLite. They must
+            # never count as visible or change a single score.
+            result = db.search_many([[1]] * len(ticks), ticks, k=4, batch_size=1000)
+            for t, hits in zip(ticks, result, strict=True):
+                want = ([601] if t == MAX else []) + [600]
+                if t >= 0:
+                    want.append(min(599, t))
+                if 20 <= t < 40:
+                    want.insert(0, 602)
+                assert [h.row for h in hits] == want

@@ -10,7 +10,9 @@ import sys
 from array import array
 from collections.abc import Iterable, Iterator
 from contextlib import closing
-from itertools import islice
+from functools import lru_cache
+from heapq import nlargest
+from itertools import islice, pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
@@ -58,12 +60,46 @@ CREATE TABLE windows (
 _WINDOW_INPUT = """
 SELECT pos, key, rev, at, deleted FROM records ORDER BY key COLLATE BINARY, rev DESC
 """
+_MAX_RANGES = 128
 _SCAN = """
 SELECT w.pos, w.rank, w.first, w.last, p.vec
 FROM windows AS w JOIN payload AS p ON p.pos = w.pos
-WHERE w.deleted = 0 AND w.first <= ? AND w.last >= ?
+WHERE w.deleted = 0 AND w.first <= ?{end} AND w.last >= ?1{test}
 ORDER BY w.pos
 """
+
+
+@lru_cache(maxsize=16)
+def _scan_sql(n: int) -> str:
+    """Test window overlap before SQLite fetches the vector payload.
+
+    Bind sorted disjoint ranges as (start1, end1, ...). Find the first
+    range ending at or after w.first. If its start exceeds w.last, every
+    later start will too. Only parameter numbers enter the SQL string.
+    """
+
+    def overlaps(lo: int, hi: int) -> str:
+        if hi - lo == 1:
+            return f"w.last >= ?{2 * lo + 1}"
+        mid = (lo + hi) // 2
+        return (
+            f"CASE WHEN w.first <= ?{2 * mid} THEN {overlaps(lo, mid)} "
+            f"ELSE {overlaps(mid, hi)} END"
+        )
+
+    test = "" if n == 1 else " AND " + overlaps(0, n)
+    return _SCAN.format(end=2 * n, test=test)
+
+
+def _ranges(ticks: list[int]) -> list[int]:
+    # Adjacent integer cutoffs are one interval. If there are too many
+    # intervals, bridge the smallest gaps. Extra rows are harmless since
+    # the scanner still checks every individual cutoff.
+    times = sorted(set(ticks))
+    gaps = [(a, b) for a, b in pairwise(times) if b - a > 1]
+    if len(gaps) >= _MAX_RANGES:
+        gaps = sorted(nlargest(_MAX_RANGES - 1, gaps, key=lambda p: p[1] - p[0]))
+    return [times[0], *(t for gap in gaps for t in gap), times[-1]]
 
 
 class ArchiveError(ValueError):
@@ -340,6 +376,13 @@ class DiskIndex:
         if digest.hexdigest() != self._digest:
             raise ArchiveError("archive fingerprint mismatch")
 
+    def _published_vectors(self) -> int:
+        # Include even revisions superseded at the instant of publication.
+        row = self._connection.execute(
+            "SELECT count(*) FROM records WHERE at IS NOT NULL AND deleted=0"
+        ).fetchone()
+        return int(row[0])
+
     def _record(self, key: str, revision: int) -> _Record | None:
         row = self._connection.execute(
             "SELECT at,deleted FROM records WHERE key COLLATE BINARY=? AND rev=?",
@@ -379,7 +422,8 @@ class DiskIndex:
         dimension = self._stats["dimension"]
         scanner = Scanner(packed, ticks, dimension, k)
         block_size = max(1, min(4096, _BLOCK_BYTES // (4 * dimension)))
-        cursor = self._connection.execute(_SCAN, (max(ticks), min(ticks)))
+        bounds = _ranges(ticks)
+        cursor = self._connection.execute(_scan_sql(len(bounds) // 2), bounds)
         while block := cursor.fetchmany(block_size):
             scanner.push(block)
         return [

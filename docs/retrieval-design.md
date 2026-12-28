@@ -1,13 +1,12 @@
 # Exact retrieval from changing corpora
 
-[VectorIndex](../src/retrieval.rs) answers a replay question. Given the
-embeddings and publication history of every document, which **k** rows
-would a dot-product retriever have returned at a specific tick?
+[VectorIndex](../src/retrieval.rs) returns up to **k** rows with the
+highest dot products among revisions visible at a given tick.
 
 ## Why filtering the output fails
 
-Suppose the query is `[1]`. Scores below are the first coordinates of
-one-dimensional vectors. The revision numbers are local to each document.
+With query `[1]`, each one-dimensional vector scores its own value.
+Revision numbers are local to each document.
 
 | Document | Revision | Available at | Score | Ticks when searchable |
 | --- | ---: | ---: | ---: | --- |
@@ -17,11 +16,10 @@ one-dimensional vectors. The revision numbers are local to each document.
 | A | 4 | 8 | 7 | 8 onward |
 | B | 1 | 0 | −2 | 0 onward |
 
-At tick 5 the only answer is B. A retriever that searches the archive
-first returns A revision 2 as its top hit. Filtering that hit by publication
-time keeps a deleted document. Checking revision status drops the hit but
-leaves the result empty. A larger fixed candidate pool can fail too. Any
-number of superseded documents can outrank B.
+At tick 5 only B is live. Searching all revisions first ranks A revision 2
+highest. A publication-time filter keeps this deleted document. For k = 1
+a status check drops it, leaving no result. Even a larger fixed
+candidate pool can fail because any number of superseded rows can outrank B.
 
 ## Visibility windows
 
@@ -64,21 +62,21 @@ visited node. The visit order does not affect rankings.
 
 ## Ranking and cost
 
-Compute the raw inner product by widening both `f32` operands to `f64`
-before multiplication and accumulating in coordinate order. This preserves
-a specific floating-point reduction order. A BLAS library using a different
-order or lower precision can resolve near ties differently. For cosine
-similarity, normalize nonzero query and document vectors before indexing
-and searching.
+The inner product widens both `f32` operands to `f64` before multiplying
+and sums products in coordinate order. BLAS implementations using a
+different order or lower precision can resolve near ties differently.
+For cosine similarity, normalize nonzero document vectors before indexing
+and nonzero queries before searching.
 
-A bounded heap keeps the worst retained result at its root. Replace that
-result only when a better candidate arrives. By induction the heap holds
-the best **k** results so far. Scores sort high to low. Equal scores use
-ascending UTF-8 document ID, encoded as a dense lexical rank at build time.
-Returned row numbers refer to the caller's original input order.
+A bounded heap keeps the worst retained result at its root. Once full,
+it replaces that result only when a better candidate arrives. By induction
+the heap holds the best **k** results so far. Scores sort high to low.
+Ties use ascending UTF-8 document ID, encoded as a dense lexical rank at
+build time. Row numbers refer to the caller's original input order.
 
-Let N be archive rows, V retained live windows, D vector width, A documents
-visible at the cutoff and H = min(k, A). Assume bounded ID comparison cost.
+For the Rust index, let N be archive rows, V retained live windows,
+D vector width, A documents visible at the cutoff and H = min(k, A).
+Assume bounded ID comparison cost.
 
 | Operation | Cost |
 | --- | --- |
@@ -89,12 +87,13 @@ visible at the cutoff and H = min(k, A). Assume bounded ID comparison cost.
 | Search, k = 0 | O(D) time to validate the query |
 
 The [CPU benchmark](../benchmarks/retrieval.md) varies history depth at
-fixed snapshot sizes. The tree skips scoring old revisions. Every visible
-document still costs a dot product. The immutable index suits repeated
-historical queries and evaluation of approximate search systems. Rebuild
-it when the archive changes. Replaying a corpus alone cannot establish
-when the embedding model was trained or whether a downstream model already
-knows the answer.
+fixed snapshot sizes. Search skips superseded revisions and scores every
+live document once. Use this immutable index for repeated historical
+queries or to check approximate search. Rebuild it when the archive changes.
+
+The Python wrapper also keeps metadata for every input row. Replaying a
+corpus cannot establish when the embedding model was trained or whether
+a downstream model already knows the answer.
 
 ## Check the implementation
 

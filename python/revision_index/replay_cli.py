@@ -14,11 +14,12 @@ from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ._cli import INPUT_ERRORS, _object, _rows, read_documents
+from ._cli import INPUT_ERRORS, _object, _rows, read_documents, read_queries
+from ._stages import _Plan
 from .buckets import summarize_by_time
 from .disk import DiskIndex
 from .replay import (
-    Query,
+    Readiness,
     Reference,
     Result,
     _labels,
@@ -74,6 +75,16 @@ def _save_rows(path: Path, rows: Iterable[Result]) -> Iterator[Result]:
             yield row
 
 
+def _save_plan(path: Path, rows: Iterable[Result]) -> dict[str, int]:
+    with closing(sqlite3.connect("")) as db:
+        plan = _Plan(db)
+        totals = summarize_results(plan.track(rows))
+        with path.open("x", encoding="utf-8") as f:
+            for repair in plan.repairs():
+                print(json.dumps(repair, separators=(",", ":")), file=f)
+        return totals
+
+
 def _threshold(text: str) -> Decimal:
     try:
         value = Decimal(text)
@@ -111,18 +122,17 @@ def _save_buckets(
     return dict(totals), failed
 
 
-def _write(outputs: list[tuple[Path, str]]) -> None:
-    # Open both files exclusively before writing any data. A failed second
-    # open must not leave the first file behind or overwrite an old report.
+def _publish(staged: dict[Path, Path]) -> None:
+    # Each link publishes a closed file without overwriting another writer.
+    # Two outputs are separate links. Roll back ours if the second one fails.
+    def undo(path: Path, source: Path) -> None:
+        if path.exists() and not path.is_symlink() and path.samefile(source):
+            path.unlink(missing_ok=True)
+
     with ExitStack() as cleanup:
-        with ExitStack() as handles:
-            streams = []
-            for path, text in outputs:
-                handle = handles.enter_context(path.open("x", encoding="utf-8"))
-                cleanup.callback(path.unlink, missing_ok=True)
-                streams.append((handle, text))
-            for handle, text in streams:
-                handle.write(text)
+        for path, source in staged.items():
+            os.link(source, path)
+            cleanup.callback(undo, path, source)
         cleanup.pop_all()
 
 
@@ -160,6 +170,15 @@ def main() -> int:
         "--run", type=Path, help="check an observed run, fail on invalid hits"
     )
     parser.add_argument(
+        "--readiness", type=Path, help="first searchable tick per published vector (JSONL)"
+    )
+    parser.add_argument(
+        "--candidates", type=Path, help="candidate pool before final selection (JSONL)"
+    )
+    parser.add_argument(
+        "--backfill", type=Path, help="write a ranked JSONL plan for pending vectors"
+    )
+    parser.add_argument(
         "--min-recall",
         type=_threshold,
         help="minimum micro recall of exact as-of hits for --run",
@@ -175,11 +194,15 @@ def main() -> int:
     args = parser.parse_args()
     if args.min_recall is not None and not args.run:
         parser.error("--min-recall requires --run")
+    if args.candidates and not args.run:
+        parser.error("--candidates requires --run")
+    if args.backfill and not args.readiness:
+        parser.error("--backfill requires --readiness")
     if args.verify and not args.archive:
         parser.error("--verify requires --archive")
-    outputs_requested = (args.jsonl, args.by_time, args.html or args.out)
+    outputs_requested = (args.jsonl, args.by_time, args.backfill, args.html or args.out)
     if sum(bool(path) for path in outputs_requested) > 1:
-        parser.error("choose --jsonl, --by-time or full report outputs")
+        parser.error("choose --jsonl, --by-time, --backfill or full report outputs")
     if args.bucket_ticks is not None and (not args.by_time or args.bucket_ticks < 1):
         parser.error("--bucket-ticks requires --by-time and a positive width")
     if args.min_bucket_recall is not None and (not args.by_time or not args.run):
@@ -187,92 +210,109 @@ def main() -> int:
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
     try:
-        stream_path = args.jsonl or args.by_time
-        failed_bucket = False
-        paths = [p for p in (args.html, args.out, stream_path) if p]
-        if len(set(paths)) != len(paths):
-            raise ValueError("output paths must differ")
-        for path in paths:
-            if path.is_symlink() or path.exists() or not path.parent.is_dir():
-                raise ValueError(f"expected a new file in an existing directory: {path}")
-        with ExitStack() as resources:
-            it: Iterator[Query]
-            if args.parquet:
-                from .parquet import queries as parquet_queries
-
-                it = parquet_queries(args.queries)
-            else:
-                it = (Query(**row) for row in _rows(args.queries))
-            first = next(it, None)
-            if first is None:
-                raise ValueError("empty query file")
-            queries = chain([first], it)
-            index: DiskIndex | VectorIndex
-            if args.archive:
-                index = resources.enter_context(DiskIndex(args.documents))
-                if args.verify:
-                    index.verify()
-            else:
-                rows = read_documents(args.documents, parquet=args.parquet)
-                index = VectorIndex(rows, dimension=len(list(first.vector)))
-            trace = None
-            if args.run:
-                db = resources.enter_context(closing(sqlite3.connect("")))
-                trace = _Trace(db, args.run)
-            labels = _object(args.versions.read_text("utf-8")) if args.versions else None
-            _labels(args.title, labels)
-            outputs = []
-            if args.html or args.out:
-                report = replay(
-                    index,
-                    queries,
-                    k=args.k,
-                    title=args.title,
-                    observed=trace,
-                    versions=labels,
-                    unix_seconds=args.unix_seconds,
-                    batch_size=args.batch_size,
-                )
-                totals = summarize(report)
-                if args.html:
-                    outputs.append((args.html, render_html(report)))
-                if args.out:
-                    raw = json.dumps(report, allow_nan=False, separators=(",", ":"))
-                    outputs.append((args.out, raw + "\n"))
-            else:
-                results = iter_replay(
-                    index, queries, k=args.k, observed=trace, batch_size=args.batch_size
-                )
-                if stream_path:
-                    tmp = resources.enter_context(
-                        TemporaryDirectory(dir=stream_path.parent, prefix=".revision-report-")
-                    )
-                    stage = Path(tmp) / "rows"
-                if args.by_time:
-                    totals, failed_bucket = _save_buckets(
-                        stage, results, args.bucket_ticks or 1, args.min_bucket_recall
-                    )
-                else:
-                    if args.jsonl:
-                        results = _save_rows(stage, results)
-                    totals = summarize_results(results)
-            required = totals["as_of_hits"]
-            if args.min_recall is not None and not required:
-                raise ValueError("recall undefined with no expected hits")
-            if stream_path:
-                os.link(stage, stream_path)
-            else:
-                _write(outputs)
-        print(json.dumps(totals, sort_keys=True))
-        if failed_bucket or totals.get("observed_invalid"):
-            return 1
-        if args.min_recall is not None and _below(
-            totals["observed_overlap"], required, args.min_recall
-        ):
-            return 1
-        return 0
+        return _run(args)
     except INPUT_ERRORS as e:
         parser.error(str(e))
+
+
+def _run(args: argparse.Namespace) -> int:
+    stream_path = args.jsonl or args.by_time or args.backfill
+    failed_bucket = False
+    paths = [p for p in (args.html, args.out, stream_path) if p]
+    if len(set(paths)) != len(paths):
+        raise ValueError("output paths must differ")
+    for path in paths:
+        if path.is_symlink() or path.exists() or not path.parent.is_dir():
+            raise ValueError(f"expected a new file in an existing directory: {path}")
+    with ExitStack() as resources:
+        it = read_queries(args.queries, parquet=args.parquet)
+        first = next(it, None)
+        if first is None:
+            raise ValueError("empty query file")
+        queries = chain([first], it)
+        index: DiskIndex | VectorIndex
+        if args.archive:
+            index = resources.enter_context(DiskIndex(args.documents))
+            if args.verify:
+                index.verify()
+        else:
+            rows = read_documents(args.documents, parquet=args.parquet)
+            index = VectorIndex(rows, dimension=len(list(first.vector)))
+
+        def load_trace(path: Path | None) -> _Trace | None:
+            if path is None:
+                return None
+            db = resources.enter_context(closing(sqlite3.connect("")))
+            return _Trace(db, path)
+
+        trace = load_trace(args.run)
+        candidates = load_trace(args.candidates)
+        readiness = (
+            (Readiness(**row) for row in _rows(args.readiness)) if args.readiness else None
+        )
+        labels = _object(args.versions.read_text("utf-8")) if args.versions else None
+        _labels(args.title, labels)
+        staged = {}
+        for path in paths:
+            tmp = resources.enter_context(
+                TemporaryDirectory(dir=path.parent, prefix=".revision-report-")
+            )
+            staged[path] = Path(tmp) / "report"
+
+        if args.html or args.out:
+            report = replay(
+                index,
+                queries,
+                k=args.k,
+                title=args.title,
+                observed=trace,
+                readiness=readiness,
+                candidates=candidates,
+                versions=labels,
+                unix_seconds=args.unix_seconds,
+                batch_size=args.batch_size,
+            )
+            totals = summarize(report)
+            if args.html:
+                staged[args.html].write_text(render_html(report), encoding="utf-8")
+            if args.out:
+                raw = json.dumps(report, allow_nan=False, separators=(",", ":"))
+                staged[args.out].write_text(raw + "\n", encoding="utf-8")
+        else:
+            results = iter_replay(
+                index,
+                queries,
+                k=args.k,
+                observed=trace,
+                batch_size=args.batch_size,
+                readiness=readiness,
+                candidates=candidates,
+            )
+            if args.backfill:
+                totals = _save_plan(staged[args.backfill], results)
+            elif args.by_time:
+                totals, failed_bucket = _save_buckets(
+                    staged[args.by_time],
+                    results,
+                    args.bucket_ticks or 1,
+                    args.min_bucket_recall,
+                )
+            else:
+                if args.jsonl:
+                    results = _save_rows(staged[args.jsonl], results)
+                totals = summarize_results(results)
+        required = totals["as_of_hits"]
+        if args.min_recall is not None and not required:
+            raise ValueError("recall undefined with no expected hits")
+        _publish(staged)
+    print(json.dumps(totals, sort_keys=True))
+    if failed_bucket or totals.get("observed_invalid"):
+        return 1
+    if args.min_recall is not None and _below(
+        totals["observed_overlap"], required, args.min_recall
+    ):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

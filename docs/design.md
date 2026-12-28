@@ -1,25 +1,23 @@
 # How the indexes work
 
-Let a probe be an entity, an event cutoff **E**, and a knowledge cutoff **K**.
-The operator returns one original row position or no match. A useful example
-is “Find the latest quarter ending by March 31 using releases published by
-September 25.” Backtests typically set E = K. Reconstructing how one quarter
-was revised requires varying K independently.
+A probe asks for one entity's latest event by **E**, using releases known
+by **K**. It returns a source row position or no match. Backtests often
+set E = K. To track revisions to a quarter ending March 31, hold E at
+March 31 and move K through September 25.
 
 ## Semantics before optimization
 
-1. Keep the requested entity, event time ≤ E, known availability ≤ K. A missing
-   availability excludes the revision and is auditable separately.
+1. Keep rows for the entity with event time ≤ E and availability ≤ K.
+   Set aside revisions with missing availability for a separate audit.
 2. For each event keep the largest logical revision among those rows, even if
    it arrived first. An exact duplicate resolves to the first input position.
 3. Discard winning tombstones. The largest remaining (event time, event ID)
    wins. A null payload is a legitimate match.
 
-A deletion suppresses the entire event until a higher revision restores it.
-If event B is deleted, an older event A can become the answer again.
-Filtering out deletions before step 2 would expose a stale B. Selecting the
-latest arrival instead of the highest visible revision would let a delayed
-old copy overwrite a correction.
+A deletion suppresses the event until a higher revision restores it.
+Deleting B can make an older event A the answer again. Dropping tombstones
+before step 2 would expose a stale B. Choosing by arrival time would let a
+delayed old copy overwrite a correction.
 
 All input is validated, even revisions that no current probe can see. Each
 (entity, event ID) has an immutable event time. Copies of the same revision
@@ -37,11 +35,11 @@ payloads. Within one entity, sort distinct events by (time, ID) and assign
 dense ranks. The event cutoff now selects a prefix, including every event
 tied at the cutoff.
 
-Updates are ordered by their activation tick, then by rank, then by decreasing
-revision. The compiler remembers the greatest revision seen for each rank.
-An equal or smaller revision can never win at this or any later tick, so it
-is safe to drop. A tombstone must advance this maximum even if the event is
-already absent. Updates at the same tick are published atomically.
+The compiler sorts updates by activation tick, rank and decreasing
+revision. It keeps the greatest revision seen for each rank and skips
+any update that cannot raise it. Even if the event is already absent,
+a higher tombstone must advance the maximum. All updates at a tick take
+effect atomically.
 
 ## History keeps two clocks
 
@@ -58,33 +56,33 @@ it is an index into the append-only node array plus one. Empty parents
 collapse to zero. The rank interval determines the meaning of each reference,
 so no per-node tag, pointer or heap allocation is needed.
 
-**Why lookup works.** After every batch, each leaf is either the highest
-visible live revision of that event or empty. This holds initially for the
-empty tree. The compiler emits only winning updates and path copying replaces
-exactly their leaves, establishing the invariant for the next root. Binary
-search for the last root at or before K therefore implements visibility at
-K. The event-time prefix implements E because the event time is immutable.
-Searching the right child first returns the greatest live rank in the prefix.
-When a partially covered right subtree fails, the first nonempty fully
-covered left subtree guarantees a hit. Only one boundary path and one
-successful descent are necessary.
+**Why lookup works.** Each leaf holds its event's highest released
+revision if live, and is empty otherwise. This holds for the empty tree.
+The compiler emits only winning updates. Path copying replaces exactly
+their leaves, preserving the invariant after each batch.
 
-For large batches, grouping probes by entity and sorting them by K improves
-locality on shuffled workloads. Results scatter back into their original
-positions. The implementation uses a scalar loop for batches smaller than
-32,768, histories with fewer than 16,384 events, or fewer than four probes
-per indexed entity on average. These are heuristics. They do not affect
-which row is eligible. See [measurements](../benchmarks/joins.md).
+Binary search selects the last root at or before K. Immutable event times
+make the events through E a prefix. Searching the right child first finds
+the greatest live rank in that prefix. If a partially covered right subtree
+has no match, the first nonempty, fully covered left subtree guarantees a
+hit. Lookup follows at most one boundary path and one successful descent.
+
+For large, shuffled batches, grouping probes by entity and sorting by K
+[improves locality](../benchmarks/joins.md). Results return in input order.
+The scalar loop handles histories with fewer than 16,384 events. It also
+runs when the iterator's lower size bound falls below either threshold
+(32,768 probes total or four per indexed entity on average). These
+thresholds leave eligibility unchanged.
 
 ## Timeline compiles one clock
 
-For E = K = T, a row is eligible exactly when
-`max(event_time, available_at) <= T`. With immutable event times, a single
-sweep over those activation ticks suffices. [Timeline](../src/timeline.rs)
-maintains a sorted map of live ranks, recording a step only when its maximum
-winning **row** changes. A transition to no match records an explicit null.
-The previous winner cannot carry through a deletion. A grouped backward
-as-of join on these steps now implements the original one-clock operator.
+For E = K = T, a row with known availability is eligible exactly when
+`max(event_time, available_at) <= T`. Event times never change, so
+[Timeline](../src/timeline.rs) sweeps these activation ticks once.
+It maintains a sorted map of live ranks and records a step whenever the
+winning **row** changes. An explicit null ends a match when no live rank
+remains. A grouped backward as-of join on the steps then returns the same
+answer at any T.
 
 ## Costs and bounds
 
@@ -102,11 +100,10 @@ hash lookup, treating key comparison and hashing as bounded cost.
 
 Both builds also use O(N) scratch space, excluding the index. Batching Q
 queries uses O(Q) extra space and can add O(Q log(Q+1)) sorting work.
-Long strings increase sorting and hashing costs. The Python adapter
-materializes columns and stores an independent source snapshot for
-gathering results. Its peak memory can exceed the native index by a large
-factor. The current implementation is in-memory, immutable, and optimized
-for repeated queries. Rebuild after adding or correcting input.
+Long strings increase sorting and hashing costs. The Polars adapter
+materializes columns and keeps a source snapshot for gathering results.
+Peak memory can far exceed the native index size. Both indexes are
+immutable and live in memory. Rebuild after adding or correcting input.
 
 The native operator accepts at most 2³²−1 source rows and at most 2³²−1
 internal nodes per entity. Construction returns an error on representational

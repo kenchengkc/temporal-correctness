@@ -1,17 +1,15 @@
 # Audit an existing feature table
 
-A feature value can be numerically correct and still have the wrong
-provenance. Record the event ID and revision alongside each feature.
-The audit checks that lineage against the complete history. It cannot
-infer the source from a value or recover missing publication logs.
+Different revisions can carry the same value. Record the event ID and
+revision alongside each feature so the audit can check its source against
+the full history. It cannot recover missing publication logs.
 
 ## Input contract
 
-The [Polars adapter](../python/revision_index/polars.py) and Parquet command
-use these columns. Integer times use the unit specified by the caller. You
-can instead supply Polars UTC Datetime columns in ms, µs or ns. All times
-must have the same dtype and unit. A timezone-naive timestamp, a mixed
-unit, an enum key or an implicit null dtype fails validation.
+The [Polars adapter](../python/revision_index/polars.py) and Parquet CLI
+accept `Int64` ticks in the specified unit or UTC `Datetime` columns in
+ms, µs or ns. All time columns must share one dtype and unit. Validation
+rejects timezone-naive timestamps, enum keys and implicit null dtypes.
 
 | Table | Column | Type | Meaning |
 | --- | --- | --- | --- |
@@ -27,34 +25,34 @@ unit, an enum key or an implicit null dtype fails validation.
 | Audit claims | used_event_id | Nullable String | Event actually used |
 | Audit claims | used_revision | Nullable Int64 or UInt64 | Revision actually used |
 
-Claims are probes with both used columns. Both must be null to declare
-no match. Extra revision columns are ignored, including in duplicate checks.
-For other payload types, pass an explicitly typed null Int64 value column
-and use the returned positions to gather your payloads. Ensure any copies
-agree on those extra payloads. The first matching copy wins.
+Claims add both `used_*` columns to probes. Set both to null for no match.
+Extra revision columns are ignored even in duplicate checks. For other
+payload types, fill an explicit `Int64` value column with nulls and gather
+payloads by source position. Check that duplicate payloads agree. The
+first copy wins.
 
 ## Try it on 183 decisions
 
-After installing the Polars extra, run these commands from the repository root.
+Install the [Polars extra](joins.md#try-it) and run from the repository
+root. Choose a new directory for `gdp-demo`.
 
 ```sh
 python -m examples.vintages.claims gdp-demo
 revision-audit gdp-demo/revisions.parquet gdp-demo/claims.parquet --unit s --out gdp-demo/audit.parquet
 ```
 
-The example deliberately builds a leaky feature by taking the last revision
-per quarter before joining on quarter end. The second command exits with 1
-and prints the following summary.
+The example takes the last revision per quarter before joining on quarter
+end. That leaks later releases. The audit exits with 1.
 
 ```json
 {"mismatches": 177, "rows": 183, "status": {"late_release": 177, "ok": 6}}
 ```
 
-A clean table exits with 0, a mismatch exits with 1, and invalid inputs or
-an output path that already exists exit with 2. The optional output keeps
-probe order and all original claim columns, plus the expected source row,
-matched fields, actual claimed times and a reason. It can include future
-information. Keep the audit artifact out of training data.
+Exit codes are 0 for a clean table, 1 for mismatches and 2 for invalid
+inputs or an existing output path. `--out` preserves claim order and all
+columns, adding the expected source row, matched fields, claimed times
+and a reason. **Keep this file out of training data.** It can contain
+future information.
 
 ## Interpret a mismatch
 
@@ -71,10 +69,9 @@ Each row gets the first applicable reason.
 | tombstone | Claim points directly at a deletion |
 | non_winner | Row was eligible but lost to another event, correction or deletion |
 
-An absent publication log is a data quality finding. It does not establish
-that publication actually occurred late. Conversely, a successful audit
-certifies agreement with this history and rule only. It does not validate
-clock accuracy, universe selection, feature computation or labels.
+Missing timestamps leave publication time unknown. A clean audit confirms
+agreement with the supplied history and rule. Check clock accuracy,
+universe selection, feature computation and labels separately.
 
 ## Reuse a Polars index
 

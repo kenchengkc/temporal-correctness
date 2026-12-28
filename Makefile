@@ -12,6 +12,7 @@ check: test lint-rust lint-python
 lint-rust:
 	cargo fmt --all --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 
 lint-python:
 	ruff check .
@@ -28,6 +29,8 @@ smoke:
 	revision-replay "$$work/demo.ri" "$$d/queries.jsonl" --archive --verify --batch-size 2 \
 	  -k 2 --run "$$d/run.jsonl" --min-recall 1 --jsonl "$$work/rows.jsonl"
 	python -m checks.exhaustive_disk --slots 3 --group 73
+	python -m checks.backfill
+	python -m benchmarks.windows --repeats 1
 	python -m benchmarks.disk smoke --verify --repeats 1 --batches 16 64
 	python -m benchmarks.trace --check-rows
 	python -m examples.vintages --all-orders
