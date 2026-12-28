@@ -333,7 +333,7 @@ impl VectorIndex {
     /// proceeds in coordinate order. Queries are validated even for k = 0.
     pub fn search(&self, query: &[f32], cutoff: i64, k: usize) -> Result<Vec<Hit>, RetrievalError> {
         validate(query, self.stats.dimension, None)?;
-        let mut best = BinaryHeap::new();
+        let mut best = TopK::default();
         if k == 0 {
             return Ok(Vec::new());
         }
@@ -345,28 +345,47 @@ impl VectorIndex {
                 score += f64::from(a) * f64::from(b);
             }
             let Start { row, rank, .. } = self.starts[slot];
-            let candidate = Candidate {
-                hit: Hit { row, score },
-                rank,
-            };
-            if best.len() < k {
-                best.push(candidate);
-            } else if let Some(mut worst) = best.peek_mut()
-                && candidate < *worst
-            {
-                *worst = candidate;
-            }
+            best.include(k, row, rank, score);
         });
-        Ok(best.into_sorted_vec().into_iter().map(|c| c.hit).collect())
+        Ok(best.into_hits())
+    }
+}
+
+// Both retrieval paths must use the same replacement rule, including ties.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TopK(BinaryHeap<Candidate>);
+
+impl TopK {
+    #[inline]
+    pub(crate) fn include(&mut self, k: usize, row: usize, rank: usize, score: f64) {
+        let candidate = Candidate {
+            hit: Hit { row, score },
+            rank,
+        };
+        if self.0.len() < k {
+            self.0.push(candidate);
+        } else if let Some(mut worst) = self.0.peek_mut()
+            && candidate < *worst
+        {
+            *worst = candidate;
+        }
+    }
+
+    pub(crate) fn into_hits(self) -> Vec<Hit> {
+        self.0
+            .into_sorted_vec()
+            .into_iter()
+            .map(|c| c.hit)
+            .collect()
     }
 }
 
 // BinaryHeap exposes the greatest (worst) member. Even usize::MAX products of
 // finite f32 values cannot overflow f64. Numeric equality ties both zero signs.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Candidate {
-    pub(crate) hit: Hit,
-    pub(crate) rank: usize,
+struct Candidate {
+    hit: Hit,
+    rank: usize,
 }
 
 impl Eq for Candidate {}
