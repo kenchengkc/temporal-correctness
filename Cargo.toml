@@ -4,7 +4,8 @@ version = "0.4.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.89"
-description = "Point-in-time joins over revision histories with independent event and availability clocks"
+description = "Exact historical vector search and point-in-time joins over revision histories"
+repository = "https://github.com/kenchengkc/temporal-correctness"
 publish = false
 
 [workspace]

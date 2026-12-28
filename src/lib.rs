@@ -1,4 +1,9 @@
-//! Immutable point-in-time indexes. One tick unit per index, inclusive bounds.
+//! Exact search and point-in-time joins over immutable revision histories.
+//!
+//! Use [`VectorIndex`] for top-k search at a cutoff. For feature joins,
+//! [`History`] accepts separate event and availability cutoffs, while
+//! [`Timeline`] uses a single cutoff. All cutoffs are inclusive. Use one
+//! tick unit per index.
 //!
 //! ```
 //! use revision_index::{History, Revision, Timeline};

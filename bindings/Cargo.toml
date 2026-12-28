@@ -1,7 +1,8 @@
 [package]
 name = "revision-index-python"
 version = "0.4.0"
-description = "Python bindings for the Rust revision index"
+description = "Python bindings for historical vector search and point-in-time joins"
+repository = "https://github.com/kenchengkc/temporal-correctness"
 edition = "2024"
 license = "MIT"
 rust-version = "1.89"

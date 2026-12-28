@@ -7,6 +7,11 @@ upstream feed or prove correctness for every input.
 
 ## Historical vector search
 
+The search, backfill and randomized archive results below use
+[b17f285](https://github.com/kenchengkc/temporal-correctness/commit/b17f2850fd0ea2d1b0e59dd1f006d2e44afc825c).
+[CI](https://github.com/kenchengkc/temporal-correctness/actions/runs/52225748510)
+runs smaller cases on each push.
+
 The [Rust suite](../tests/retrieval.rs) compares row positions and scores
 with independently rebuilt snapshots. It tries all 16,807 assignments of
 five revision slots at five cutoffs and four values of k. Other tests cover
@@ -40,6 +45,11 @@ they require external files. NumPy and Rust agreed on 210 historical and
 210 final rankings, including exact scores. Two environments on the same
 machine produced identical embedding files and HTML. Rebuilding the delayed
 trace also reproduced the saved report byte for byte.
+
+Two [VersionQA](../examples/versionqa.md) builds reproduced all three
+Faiss traces and reports on the same CPU. A separate NumPy scan checked
+all 485 historical scores and the expected overlap after each repair,
+including 261 steps without a cache and 231 with one.
 
 ## Indexing delays
 

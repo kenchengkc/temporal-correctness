@@ -12,6 +12,7 @@ check: test lint-rust lint-python
 lint-rust:
 	cargo fmt --all --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 
 lint-python:
 	ruff check .
