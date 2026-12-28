@@ -140,5 +140,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(retrieval::finite_vector, m)?)?;
     m.add_class::<Native>()?;
     m.add_class::<scan::Scanner>()?;
+    m.add_class::<retrieval::ReadyTimes>()?;
     m.add_class::<retrieval::Vectors>()
 }

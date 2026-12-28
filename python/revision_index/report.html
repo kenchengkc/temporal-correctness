@@ -39,12 +39,18 @@ h1 { font-size: clamp(1.65rem,3vw,2.25rem); line-height: 1.14; letter-spacing: -
 .metric { display: flex; justify-content: center; flex-direction: column; border-right: 1px solid var(--rule) }
 .metric strong { font-weight: 550; font-size: clamp(3rem,5.4vw,4.25rem); letter-spacing: -.06em; line-height: 1.2; margin: 7px 0 }
 .metric p { font-size: .94rem; text-wrap: pretty }
+.rates,.rates div { display: contents }
+.paired .rates { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin-top: 14px }
+.paired .rates div { display: flex; flex-direction: column }
+.paired .rates strong { font-size: clamp(2rem,3.4vw,2.65rem); margin: 3px 0 }
+.paired .rates b,.paired .rates p { font-size: .86rem }
+.paired .rates p { font-family: var(--mono) }
 #observations { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--rule) }
 .alert,.metric .alert { color: var(--rust) }
 h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .plot { min-width: 0 }
 .plot p { font-size: .87rem; margin: 3px 0 12px }
-#chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(76px,1fr); gap: 3px;
+#chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(90px,1fr); gap: 3px;
   overflow-x: auto; padding: 5px; margin: -5px; scrollbar-width: thin }
 .bar-button { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; grid-template-rows: auto 72px auto;
   padding: 6px; gap: 5px; border-radius: 6px; font: .78rem var(--mono); align-items: center }
@@ -170,6 +176,7 @@ details b { color: var(--ink) }
 @media (max-width: 920px) {
   .overview { grid-template-columns: 1fr }
   .metric { border: 0; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 26px }
+  .metric.paired { display: block }
   .metric h2,#observations { grid-column: 1/-1 }
   .metric strong { margin: 0 }
   .bar-button { grid-template-rows: auto 60px auto }
@@ -198,7 +205,7 @@ details b { color: var(--ink) }
   .metric,.plot,.controls,.question,summary { padding: 16px }
   #evidence p { margin-left: 16px }
   #chart { display: flex; flex-direction: column; max-height: 268px; overflow-y: auto; gap: 0 }
-  .bar-button { display: grid; grid-template-columns: 22% 1fr 7ch; grid-template-rows: auto;
+  .bar-button { display: grid; grid-template-columns: max(22%,10.5ch) 1fr 7ch; grid-template-rows: auto;
     width: 100%; min-height: 36px; gap: 10px; padding: 6px 9px; justify-items: end }
   .bar-name { grid-row: 1; grid-column: 1; text-align: left }
   .stack { grid-row: 1; grid-column: 2; width: 100%; height: 13px; flex-direction: row }
@@ -249,8 +256,18 @@ details b { color: var(--ink) }
   <section class="panel overview" aria-label="All query results">
     <div class="metric">
       <h2 class="eyebrow" id="metric">Invalid latest hits</h2>
-      <strong id="rate"></strong>
-      <p id="totals"></p>
+      <div class="rates">
+        <div>
+          <b id="published-label" hidden>Published</b>
+          <strong id="rate"></strong>
+          <p id="totals"></p>
+        </div>
+        <div id="searchable-metric" hidden>
+          <b>Searchable</b>
+          <strong id="searchable-rate"></strong>
+          <p id="searchable-totals"></p>
+        </div>
+      </div>
       <p id="observations" hidden></p>
     </div>
     <div class="plot">
@@ -329,10 +346,14 @@ details b { color: var(--ink) }
         </div>
         <div class="column" id="correct">
           <div class="bar column-heading">
-            <h3>As of query time</h3>
+            <h3 id="as-of">As of query time</h3>
+            <div id="references" class="tabs" role="group" aria-label="Exact ranking at query time" hidden>
+              <button id="as_of" type="button">Published</button>
+              <button id="searchable" type="button">Searchable</button>
+            </div>
             <span id="reference-count" class="muted"></span>
           </div>
-          <ul id="reference" aria-label="Top results among visible documents"></ul>
+          <ul id="reference" aria-live="polite" aria-label="Top results among visible documents"></ul>
         </div>
       </div>
       <details id="evidence">
@@ -346,10 +367,14 @@ details b { color: var(--ink) }
     <p><b>Latest</b> ranks the final corpus. <b>Post-filter</b> drops invalid hits from that list
       without filling the gaps. <b>As of query time</b> ranks only the document revisions visible at
       the requested cutoff. A higher revision can replace or delete a document.</p>
-    <p><b>Recall</b> counts exact ID and revision pairs recovered, divided by all as-of hits.
+    <p><b>Recall</b> counts exact ID and revision pairs recovered, divided by the number of hits
+      in the reference ranking. A dash means the reference is empty.
       The chart uses the observed run when available, then vector readiness,
-      then post-filtered results. A dash means no as-of hits.
+      then post-filtered results.
       The backfill order always uses all queries.</p>
+    <p id="references-note" hidden><b>Published</b> ranks current revisions at query time.
+      <b>Searchable</b> ranks only those whose vectors were ready. A <b>fallback</b> fills a
+      place left by a pending hit. The chart and backfill plan use the published ranking.</p>
     <p><b>Visible</b> means the revision was current at the cutoff. A <b>future</b> revision arrived
       later. A <b>superseded</b> revision had already been replaced. A <b>deleted</b> document was
       unavailable after a deletion. <b>Unknown</b> means the hit could not be verified.</p>
@@ -403,6 +428,7 @@ $("metadata").textContent = [label(queries.length,"query","queries"),
 $("corpus").textContent = "Input rows excluded for unknown availability · " + count(report.unknown);
 
 const traced = queries[0]?.observed != null;
+const paired = queries[0]?.searchable != null;
 const stages = queries[0]?.stages ?? {};
 const readiness = "ready_hits" in stages;
 const pool = "candidate_hits" in stages;
@@ -423,8 +449,12 @@ for (const q of queries) {
   const filtered = overlap(q.filtered);
   const retrieved = traced ? overlap(q.observed) : q.stages?.ready_hits ?? filtered;
   const losses = exact.size - retrieved;
+  const searchable = q.searchable?.length ?? 0;
+  const recovered = q.stages?.searchable_overlap ?? 0;
   const summary = {
     exact: exact.size, filtered, retrieved, losses,
+    searchable, recovered, searchableLosses: traced ? searchable - recovered : 0,
+    inPool: q.stages?.searchable_candidate_overlap ?? 0,
     pending: q.stages?.pending_hits ?? 0,
     missed: q.stages?.missed_hits ?? losses,
     dropped: q.stages?.dropped_hits ?? 0,
@@ -451,19 +481,35 @@ for (const q of queries) {
     }
   }
 }
+if (paired) {
+  $("as-of").hidden = true;
+  $("references").hidden = $("references-note").hidden = false;
+}
+const ratio = (hits,total) => count(hits) + " / " + count(total);
 if (traced) {
   $("metric").textContent = "Observed recall@" + count(report.k);
   $("rate").textContent = pct(totals.retrieved,totals.exact);
-  $("totals").textContent = totals.exact
-    ? count(totals.retrieved) + " of " + count(totals.exact) + " exact hits recovered."
-    : "No exact hits at these cutoffs.";
   $("observations").hidden = $("observed-note").hidden = false;
   $("observations").append(label(totals.observed,"observed hit") + " · " + count(totals.invalid) + " invalid");
   if (totals.unknown) $("observations").append(" (" + count(totals.unknown) + " unverifiable)");
   if (pool) $("observations").append(document.createElement("br"),label(totals.candidates,"candidate") +
     " · " + count(totals.invalidCandidates) + " invalid");
   $("observations").classList.toggle("alert",totals.invalid + totals.invalidCandidates > 0);
-  $("plot-title").textContent = "Observed recall by snapshot";
+  if (paired) {
+    $("metric").parentElement.classList.add("paired");
+    $("published-label").hidden = $("searchable-metric").hidden = false;
+    $("totals").textContent = ratio(totals.retrieved,totals.exact);
+    $("searchable-rate").textContent = pct(totals.recovered,totals.searchable);
+    $("searchable-totals").textContent = ratio(totals.recovered,totals.searchable);
+    if (pool) $("observations").append(document.createElement("br"),
+      ratio(totals.inPool,totals.searchable) + " searchable hits in pool");
+    $("plot-title").textContent = "Published recall by snapshot";
+  } else {
+    $("totals").textContent = totals.exact
+      ? count(totals.retrieved) + " of " + count(totals.exact) + " exact hits recovered."
+      : "No exact hits at these cutoffs.";
+    $("plot-title").textContent = "Observed recall by snapshot";
+  }
 } else if (readiness) {
   $("metric").textContent = "Recall ceiling@" + count(report.k);
   $("rate").textContent = pct(totals.retrieved,totals.exact);
@@ -481,7 +527,8 @@ if (traced) {
 $("stage-note").hidden = !readiness && !pool;
 if (eligible) {
   $("recovery").hidden = false;
-  for (const [key,name] of [["as_of","As of query time"],["filtered","Post-filter"],["observed","Observed"]]) {
+  const reference = paired ? "Published" : "As of query time";
+  for (const [key,name] of [["as_of",reference],["filtered","Post-filter"],["observed","Observed"]]) {
     if (key === "observed" && !traced) continue;
     const item = element("div","","measure");
     const heading = element("div","","bar");
@@ -551,8 +598,9 @@ function showPlan(plan) {
   const slider = $("budget");
   slider.max = plan.length;
   slider.value = Math.min(plan.length,4);
+  const title = paired ? "Published recall ceiling" : "Recall ceiling";
+  $("backfill-title").textContent = title + (groups.size > 1 ? " · all snapshots" : " with backfill");
   if (groups.size > 1) {
-    $("backfill-title").textContent = "Recall ceiling · all snapshots";
     const key = h => JSON.stringify([h.id,h.revision]);
     const rank = new Map(plan.map((h,i) => [key(h), i+1]));
     for (const group of groups.values()) group.repairs = [];
@@ -594,6 +642,7 @@ function showPlan(plan) {
         reset();
         pinned = record;
         method = traced ? "observed" : "latest";
+        ranking = "as_of";
         filter();
         $("reset").focus({preventScroll:true});
         $("explore").scrollIntoView({block:"start"});
@@ -629,7 +678,7 @@ function documentName(id) {
   return doc;
 }
 
-function renderHits(id,hits,q) {
+function renderHits(id,hits,q,fallbacks) {
   const list = $(id);
   list.replaceChildren();
   if (!hits.length) list.append(element("li","No hits","none"));
@@ -638,7 +687,7 @@ function renderHits(id,hits,q) {
   const reference = id === "reference";
   const compared = new Map();
   if (observed) {
-    (reference ? q.observed : q.as_of).forEach(h => {
+    (reference ? q.observed : q[ranking]).forEach(h => {
       if (h.status === "visible") compared.set(h.id,h.revision);
     });
   }
@@ -661,7 +710,8 @@ function renderHits(id,hits,q) {
     const version = element("span",revision + " · " + when(hit.available_at));
     version.title = "Revision " + hit.revision + " · released at " + (hit.available_at ?? "—");
     meta.append(element("span",status,"status"),version);
-    if (observed && !reference && status === "visible" && !exact) meta.append("Outside top k");
+    if (hit.status === "visible" && fallbacks.has(hit.id)) meta.append("Fallback");
+    else if (observed && !reference && status === "visible" && !exact) meta.append("Outside top k");
     if (observed && hit.candidate_rank != null) meta.append("Candidate #" + count(hit.candidate_rank));
     if ((observed || !traced) && hit.ready_at !== undefined && hit.ready_at !== hit.available_at) {
       const ready = element("span",hit.ready_at === null ? "No ready time" : "Ready at " + when(hit.ready_at,true));
@@ -679,10 +729,12 @@ function priority(q) {
   const wrongTarget = q.latest.some(h => h.status !== "visible" && q.relevant.includes(h.id));
   return (wrongTarget ? report.k + 1 : 0) + stats.get(q).expired;
 }
-const ordered = [...queries].sort((a,b) => priority(b)-priority(a) || stats.get(b).invalid-stats.get(a).invalid);
-let matches, index, method = traced ? "observed" : "latest";
+const ordered = [...queries].sort((a,b) => priority(b)-priority(a) ||
+  stats.get(b).invalid-stats.get(a).invalid || stats.get(b).searchableLosses-stats.get(a).searchableLosses);
+let matches, index, method = traced ? "observed" : "latest", ranking = "as_of";
 const facet = $("facet");
-for (const [key,name] of [["losses","Any missing hit"],["pending","Pending embeddings"],
+for (const [key,name] of [["losses",paired ? "Missing published hits" : "Any missing hit"],
+    ["searchableLosses","Missing searchable hits"],["pending","Pending embeddings"],
     ["missed",pool ? (readiness ? "Missed by search" : "Absent from candidates") : "Missed hits"],["dropped","Dropped candidates"],
     ["invalid","Invalid results"],["invalidCandidates","Invalid candidates"]]) {
   if (key === "losses" && series.filter(k => k !== "retrieved" && totals[k]).length < 2) continue;
@@ -702,15 +754,26 @@ function render() {
   $("detail").hidden = !q;
   if (!q) return;
   for (const tab of ["latest","filtered","observed"]) $(tab).setAttribute("aria-pressed",String(tab === method));
+  for (const tab of ["as_of","searchable"]) $(tab).setAttribute("aria-pressed",String(tab === ranking));
+  const results = q[ranking];
   $("text").textContent = q.text || q.id;
   const s = stats.get(q);
   const snapshot = report.unix_seconds ? q.snapshot + " · " + when(q.cutoff) : q.snapshot;
   const context = $("context");
   context.replaceChildren(element("b",snapshot)," · ",label(q.visible,"visible document"));
   if (method === "observed") {
-    context.append(" · ",element("strong",count(s.retrieved) + " of " + count(s.exact) + " recovered",
-      s.losses ? "alert" : ""));
+    const recovered = paired ? "Published " + ratio(s.retrieved,s.exact)
+      : count(s.retrieved) + " of " + count(s.exact) + " recovered";
+    context.append(" · ",element("strong",recovered,s.losses ? "alert" : ""));
     for (const key of series.slice(1)) if (s[key]) context.append(" · " + count(s[key]) + " " + key);
+    if (paired) {
+      context.append(" · ",element("strong","Searchable " + ratio(s.recovered,s.searchable),
+        s.searchableLosses ? "alert" : ""));
+      for (const key of ["missed","dropped"]) {
+        const n = q.searchable.filter(h => h.outcome === key).length;
+        if (n) context.append(" · " + count(n) + " " + key);
+      }
+    }
     if (s.invalid) context.append(" · " + label(s.invalid,"invalid result"));
     if (s.invalidCandidates) context.append(" · " + label(s.invalidCandidates,"invalid candidate"));
   } else {
@@ -722,11 +785,13 @@ function render() {
   $("targets").textContent = q.relevant.length
     ? q.relevant.map(id => id + (q.eligible?.includes(id) ? " (visible)" : " (unavailable)")).join(" · ")
     : "No targets supplied";
-  $("detail").style.setProperty("--lines", 1 + Math.max(1,q[method].length,q.as_of.length));
+  $("detail").style.setProperty("--lines", 1 + Math.max(1,q[method].length,results.length));
   $("compared-count").textContent = label(q[method].length,"hit");
-  $("reference-count").textContent = label(q.as_of.length,"hit");
-  renderHits("compared",q[method],q);
-  renderHits("reference",q.as_of,q);
+  $("reference-count").textContent = label(results.length,"hit");
+  const fallbacks = new Set(q.searchable?.map(h => h.id));
+  for (const h of q.as_of) fallbacks.delete(h.id);
+  renderHits("compared",q[method],q,fallbacks);
+  renderHits("reference",results,q,fallbacks);
 }
 function filter(previous) {
   const term = $("search").value.toLowerCase().trim();
@@ -744,7 +809,7 @@ function filter(previous) {
     if (!term) return true;
     const contains = text => text.toLowerCase().includes(term);
     return contains(q.id) || contains(q.text) || q.relevant.some(contains) ||
-      [q.latest,q.as_of,q.observed ?? []].some(hits => hits.some(h => contains(h.id)));
+      [q.latest,q.as_of,q.searchable ?? [],q.observed ?? []].some(hits => hits.some(h => contains(h.id)));
   });
   const options = document.createDocumentFragment();
   matches.forEach((q,i) => {
@@ -770,6 +835,7 @@ $("reset").onclick = () => {
 };
 facet.onchange = () => {
   if (traced) method = "observed";
+  ranking = facet.value === "searchableLosses" ? "searchable" : "as_of";
   filter();
 };
 $("search").oninput = () => filter();
@@ -779,6 +845,9 @@ for (const [id,step] of [["prev",-1],["next",1]]) {
 }
 for (const tab of ["latest","filtered","observed"]) {
   $(tab).onclick = () => { method = tab; render(); };
+}
+for (const tab of ["as_of","searchable"]) {
+  $(tab).onclick = () => { ranking = tab; render(); };
 }
 if (!queries.length) {
   $("empty").textContent = "No queries in this report.";

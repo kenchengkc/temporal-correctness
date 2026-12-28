@@ -6,8 +6,10 @@ import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal, TypedDict
 
+from ._native import ReadyTimes
 from .disk import _OFFSET
 from .retrieval import _identity, _time
 
@@ -44,10 +46,8 @@ class _ReadyTimes:
         self, db: sqlite3.Connection, catalog: _Catalog, records: Iterable[Readiness]
     ):
         self.db = db
-        db.execute(
-            "CREATE TABLE ready(id TEXT, rev INTEGER, tick INTEGER, "
-            "PRIMARY KEY(id, rev)) WITHOUT ROWID"
-        )
+        self.catalog = catalog
+        db.execute("CREATE TABLE ready(pos INTEGER PRIMARY KEY, tick INTEGER)")
         count = 0
         for item in records:
             if not isinstance(item, Readiness):
@@ -62,8 +62,8 @@ class _ReadyTimes:
                 raise ValueError(f"ready_at precedes publication for {item.id!r}")
             try:
                 db.execute(
-                    "INSERT INTO ready VALUES (?,?,?)",
-                    (item.id, item.revision - _OFFSET, item.ready_at),
+                    "INSERT INTO ready VALUES (?,?)",
+                    (row.pos, item.ready_at),
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValueError(
@@ -78,14 +78,44 @@ class _ReadyTimes:
                 f"incomplete readiness log: expected {required} rows, got {count}"
             )
 
+        self.native = None
+        if catalog.disk is None:
+            ticks: list[int | None] = [None] * len(catalog.records)
+            for pos, tick in db.execute("SELECT pos, tick FROM ready"):
+                ticks[pos] = tick
+            self.native = ReadyTimes(ticks)
+
+        # A hit can occur in both rankings and the trace. Cache positions
+        # only after validation has made the schedule immutable.
+        @lru_cache(maxsize=512)
+        def lookup(pos: int) -> int | None:
+            row = db.execute("SELECT tick FROM ready WHERE pos=?", (pos,)).fetchone()
+            if row is None:
+                raise ValueError(f"missing readiness for row {pos}")
+            value: int | None = row[0]
+            return value
+
+        self._lookup = lookup
+
+    def block(self, positions: list[int]) -> list[int | None]:
+        # Windows can be sparse and SQL need not return rows in bind order.
+        # Stay below SQLite's traditional limit of 999 bind parameters.
+        by_pos: dict[int, int | None] = {}
+        for start in range(0, len(positions), 512):
+            part = positions[start : start + 512]
+            params = ",".join("?" for _ in part)
+            by_pos.update(
+                self.db.execute(f"SELECT pos,tick FROM ready WHERE pos IN ({params})", part)
+            )
+        if len(by_pos) != len(positions):
+            raise ValueError("missing readiness or duplicate window in archive block")
+        return [by_pos[pos] for pos in positions]
+
     def get(self, key: str, revision: str) -> int | None:
-        row = self.db.execute(
-            "SELECT tick FROM ready WHERE id=? AND rev=?", (key, int(revision) - _OFFSET)
-        ).fetchone()
-        if row is None:
-            raise ValueError(f"missing readiness for {key!r} revision {revision}")
-        tick: int | None = row[0]
-        return tick
+        record = self.catalog.record(key, int(revision))
+        if record is None:
+            raise ValueError(f"missing document {key!r} revision {revision}")
+        return self._lookup(record.pos)
 
 
 def _diagnose(
@@ -120,7 +150,8 @@ def _diagnose(
                     )
     if observed is not None:
         counts["missed_hits"] = 0
-    for h in row["as_of"]:
+
+    def classify(h: Evidence) -> Outcome:
         pair = h["id"], h["revision"]
         if candidates is not None:
             h["candidate_rank"] = ranks.get(pair)
@@ -128,20 +159,34 @@ def _diagnose(
             tick = readiness.get(*pair)
             h["ready_at"] = str(tick) if tick is not None else None
             if tick is None or tick > cutoff:
-                h["outcome"] = "pending"
-                counts["pending_hits"] += 1
-                continue
-            counts["ready_hits"] += 1
+                return "pending"
         if observed is None:
-            h["outcome"] = "ready"
-        elif pair in returned:
-            h["outcome"] = "retrieved"
-        elif pair in ranks:
-            h["outcome"] = "dropped"
-            counts["dropped_hits"] += 1
-        else:
-            h["outcome"] = "missed"
-            counts["missed_hits"] += 1
+            return "ready"
+        if pair in returned:
+            return "retrieved"
+        return "dropped" if pair in ranks else "missed"
+
+    for h in row["as_of"]:
+        outcome = h["outcome"] = classify(h)
+        if readiness is not None:
+            counts["pending_hits" if outcome == "pending" else "ready_hits"] += 1
+        if outcome in ("missed", "dropped"):
+            counts[outcome + "_hits"] += 1
+    if readiness is not None:
+        searchable = row["searchable"]
+        for hit in searchable:
+            hit["outcome"] = classify(hit)
+            if hit["outcome"] == "pending":
+                raise ValueError("pending revision in searchable results")
+        counts["searchable_hits"] = len(searchable)
+        if observed is not None:
+            counts["searchable_overlap"] = sum(
+                h["outcome"] == "retrieved" for h in searchable
+            )
+        if candidates is not None:
+            counts["searchable_candidate_overlap"] = sum(
+                h["candidate_rank"] is not None for h in searchable
+            )
     row["stages"] = counts
 
 

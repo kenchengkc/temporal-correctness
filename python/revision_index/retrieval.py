@@ -88,6 +88,7 @@ class _Record:
     revision: int
     at: int | None
     deleted: bool
+    pos: int
 
 
 class VectorIndex:
@@ -111,7 +112,7 @@ class VectorIndex:
             if doc.available_at is not None:
                 _time(doc.available_at)
             vector = None if doc.vector is None else _coordinates(doc.vector)
-            records.append(_Record(doc.id, doc.revision, doc.available_at, vector is None))
+            records.append(_Record(doc.id, doc.revision, doc.available_at, vector is None, i))
             data.append((doc.id, doc.revision, doc.available_at, vector))
         self._native = Vectors(data, dimension)
         self._rows = tuple(records)
@@ -142,12 +143,12 @@ class VectorIndex:
         self, vectors: list[bytes], ticks: list[int], k: int
     ) -> list[list[Hit]]:
         matches = self._native.search_many(vectors, ticks, k)
-        result = []
-        for batch in matches:
-            hits = []
-            for i, score in batch:
-                r = self._rows[i]
-                assert r.at is not None
-                hits.append(Hit(r.id, r.revision, r.at, i, score))
-            result.append(hits)
-        return result
+        return [self._hits(batch) for batch in matches]
+
+    def _hits(self, batch: list[tuple[int, float]]) -> list[Hit]:
+        hits = []
+        for i, score in batch:
+            r = self._rows[i]
+            assert r.at is not None
+            hits.append(Hit(r.id, r.revision, r.at, i, score))
+        return hits

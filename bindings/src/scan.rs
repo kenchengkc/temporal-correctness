@@ -43,7 +43,13 @@ impl Scanner {
         })
     }
 
-    fn push(&mut self, py: Python<'_>, block: Vec<Input>) -> PyResult<()> {
+    #[pyo3(signature = (block, ready_at=None))]
+    fn push(
+        &mut self,
+        py: Python<'_>,
+        block: Vec<Input>,
+        ready_at: Option<Vec<Option<i64>>>,
+    ) -> PyResult<()> {
         py.detach(move || {
             let vectors = block
                 .iter()
@@ -60,17 +66,25 @@ impl Scanner {
                     vector,
                 })
                 .collect();
-            self.0.push(&windows).map_err(invalid)
+            match ready_at {
+                Some(times) => self.0.push_with_readiness(&windows, &times),
+                None => self.0.push(&windows),
+            }
+            .map_err(invalid)
         })
     }
 
-    fn results(&self, py: Python<'_>) -> Vec<ResultRow> {
+    #[pyo3(signature = (*, searchable=false))]
+    fn results(&self, py: Python<'_>, searchable: bool) -> Vec<ResultRow> {
         py.detach(|| {
-            self.0
-                .results()
-                .into_iter()
-                .map(|(n, hits)| (n, hits.into_iter().map(|h| (h.row, h.score)).collect()))
-                .collect()
+            if searchable {
+                self.0.searchable_results()
+            } else {
+                self.0.results()
+            }
+            .into_iter()
+            .map(|(n, hits)| (n, hits.into_iter().map(|h| (h.row, h.score)).collect()))
+            .collect()
         })
     }
 }

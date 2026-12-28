@@ -113,17 +113,22 @@ reports as sensitive when IDs or labels contain private information.
 | Exit | Meaning |
 | --- | --- |
 | 0 | Replay succeeded and all requested gates passed |
-| 1 | A recorded hit was invalid, or exact-set recall fell below `--min-recall` or `--min-bucket-recall` |
+| 1 | A recorded hit was invalid or a recall threshold failed |
 | 2 | Input, options or output paths were invalid, or a requested recall gate had no expected hits |
 
-Without `--run`, there is no recall gate. With `--run`, invalid hits always
-fail, including unverifiable hits. To catch a retriever that returns too
-little evidence, also set `--min-recall` in [0, 1]. It requires a positive
-total number of expected hits. Both gates compare the exact fraction of
-recovered hits against the decimal threshold supplied on the command
-line, inclusive of equality. For approximate indexes, calibrate the
-threshold on clean data with the same scoring function. A trace with
-perfect set recall can still rank those hits in a different order.
+All recall gates require `--run`. Invalid hits always fail, including
+unverifiable hits. Set one or more thresholds in [0, 1].
+
+| Flag | Fraction checked |
+| --- | --- |
+| `--min-recall` | `observed_overlap / as_of_hits` across all queries |
+| `--min-searchable-recall` | `searchable_overlap / searchable_hits` across all queries, requires [`--readiness`](diagnosis.md) |
+| `--min-bucket-recall` | Published recall in each occupied time bucket |
+
+Equality passes. Each check uses the exact fraction and the decimal
+threshold supplied on the command line. A zero denominator is an error.
+For approximate indexes, calibrate the threshold on clean data with the
+same scoring function. Set recall ignores differences in rank order.
 
 ## Diagnose a single bad release
 

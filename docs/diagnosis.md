@@ -13,7 +13,8 @@ revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
   --run "$d/served.jsonl" --html diagnosis.html
 ```
 
-Open `diagnosis.html`. The run recovers three of six exact hits.
+Open `diagnosis.html`. The run recovers three of six published hits and
+three of five searchable hits.
 
 | Query | Missing revision | Evidence |
 | --- | --- | --- |
@@ -49,9 +50,27 @@ The CLI rejects a current hit logged before its vector was ready.
 | Input | What you learn |
 | --- | --- |
 | `--run` | Exact historical hits recovered and invalid versions served |
-| Add `--readiness` | Which exact hits were pending and which were searchable |
+| Add `--readiness` | Recall against the vectors that were actually searchable |
 | Add `--candidates` | Which misses occurred before and after candidate generation |
-| `--readiness` alone | Best possible recall under the supplied schedule |
+| `--readiness` alone | Both exact rankings and the ceiling on published recall |
+
+## Read the two rankings
+
+`as_of` ranks current documents by score. `searchable` ranks the subset
+whose vectors were ready at the cutoff. If the best document is pending,
+the next one moves up. A document outside the published top k can take
+the last slot.
+
+| Count | What it includes |
+| --- | --- |
+| `ready_hits` | Ready members of the published top k |
+| `searchable_hits` | The searchable top k, including replacements |
+| `searchable_overlap` | Members of that list in the recorded run |
+| `searchable_candidate_overlap` | Members of that list in the candidate pool |
+
+Divide each overlap by `searchable_hits`. Counts sum across queries.
+A query with no searchable documents contributes zero to both totals.
+Matches require the same ID and revision, irrespective of order.
 
 For each query, the exact top k splits into four counts when all logs
 are present. `pending_hits` were unavailable. `missed_hits` were ready
@@ -69,9 +88,13 @@ In Python, pass the schedule to [replay](retrieval.md#python-api).
 from revision_index.replay import Query, Readiness, replay
 from revision_index.retrieval import Document, VectorIndex
 
-index = VectorIndex([Document("guide", 2, 4, [1])], dimension=1)
-report = replay(index, [Query("q3", 6, [1])], readiness=[Readiness("guide", 2, 7)])
-assert report["queries"][0]["as_of"][0]["outcome"] == "pending"
+docs = [Document("guide", 2, 4, [2]), Document("note", 1, 2, [1])]
+ready = [Readiness("guide", 2, 7), Readiness("note", 1, 2)]
+index = VectorIndex(docs, dimension=1)
+report = replay(index, [Query("q3", 6, [1])], k=1, readiness=ready)
+row = report["queries"][0]
+assert row["as_of"][0]["outcome"] == "pending"
+assert row["searchable"][0]["id"] == "note"
 assert report["backfill"][0]["gain"] == 1
 ```
 

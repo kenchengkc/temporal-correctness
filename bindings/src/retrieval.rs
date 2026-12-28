@@ -9,6 +9,23 @@ use std::collections::BTreeMap;
 type Input = (String, u64, Option<i64>, Option<PyBackedBytes>);
 type Matches = Vec<(usize, f64)>;
 
+fn matches(hits: Vec<revision_index::Hit>) -> Matches {
+    hits.into_iter().map(|h| (h.row, h.score)).collect()
+}
+
+// An in-memory replay reuses its schedule across batches. Extracting the
+// full column through PyO3 on every call would cost O(rows) per batch.
+#[pyclass(frozen, module = "revision_index._native")]
+pub(crate) struct ReadyTimes(Vec<Option<i64>>);
+
+#[pymethods]
+impl ReadyTimes {
+    #[new]
+    fn new(ticks: Vec<Option<i64>>) -> Self {
+        Self(ticks)
+    }
+}
+
 fn invalid(e: RetrievalError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
@@ -68,9 +85,34 @@ impl Vectors {
                     self.0
                         .search(&unpack(q)?, t, k)
                         .map_err(invalid)
-                        .map(|hits| hits.into_iter().map(|h| (h.row, h.score)).collect())
+                        .map(matches)
                 })
                 .collect::<Result<_, _>>()
+        })
+    }
+
+    fn search_with_readiness(
+        &self,
+        py: Python<'_>,
+        queries: Vec<PyBackedBytes>,
+        cutoffs: Vec<i64>,
+        k: usize,
+        times: &ReadyTimes,
+    ) -> PyResult<Vec<(Matches, Matches)>> {
+        if queries.len() != cutoffs.len() {
+            return Err(PyValueError::new_err("query and cutoff lengths differ"));
+        }
+        py.detach(move || {
+            queries
+                .iter()
+                .zip(cutoffs)
+                .map(|(q, t)| {
+                    self.0
+                        .search_with_readiness(&unpack(q)?, t, k, &times.0)
+                        .map(|(published, searchable)| (matches(published), matches(searchable)))
+                        .map_err(invalid)
+                })
+                .collect()
         })
     }
 

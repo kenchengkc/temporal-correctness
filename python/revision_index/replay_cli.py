@@ -184,6 +184,11 @@ def main() -> int:
         type=_threshold,
         help="minimum micro recall of exact as-of hits for --run",
     )
+    parser.add_argument(
+        "--min-searchable-recall",
+        type=_threshold,
+        help="minimum micro recall of the exact top k among ready revisions",
+    )
     parser.add_argument("-k", "--k", type=int, default=5, help="maximum hits per query")
     parser.add_argument("--title", default="Historical retrieval")
     parser.add_argument(
@@ -195,6 +200,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.min_recall is not None and not args.run:
         parser.error("--min-recall requires --run")
+    if args.min_searchable_recall is not None and not (args.run and args.readiness):
+        parser.error("--min-searchable-recall requires --run and --readiness")
     if args.candidates and not args.run:
         parser.error("--candidates requires --run")
     if args.backfill and not args.readiness:
@@ -313,12 +320,20 @@ def main() -> int:
             required = totals["as_of_hits"]
             if args.min_recall is not None and not required:
                 raise ValueError("recall undefined with no expected hits")
+            if args.min_searchable_recall is not None and not totals["searchable_hits"]:
+                raise ValueError("searchable recall undefined with no searchable hits")
             _publish(staged)
         print(json.dumps(totals, sort_keys=True))
         if failed_bucket or totals.get("observed_invalid"):
             return 1
         if args.min_recall is not None and _below(
             totals["observed_overlap"], required, args.min_recall
+        ):
+            return 1
+        if args.min_searchable_recall is not None and _below(
+            totals["searchable_overlap"],
+            totals["searchable_hits"],
+            args.min_searchable_recall,
         ):
             return 1
         return 0
