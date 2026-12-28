@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from examples import minilm
 from examples.sklearn_history import corpus
 
 
@@ -100,6 +101,7 @@ def test_pinned_metadata_and_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         return io.BytesIO(data if url == source.url else json.dumps(metadata).encode())
 
     monkeypatch.setattr(corpus, "urlopen", fetch)
+    monkeypatch.setattr(minilm, "urlopen", fetch)
     monkeypatch.setattr(corpus, "sources", lambda: [source])
     corpus._check_pypi(source)
     with pytest.raises(ValueError, match="metadata changed"):

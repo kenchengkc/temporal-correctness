@@ -2,8 +2,8 @@
 
 Use `DiskIndex` to evaluate offline retrieval runs against the same
 changing corpus. Build once from unsorted revisions. Each evaluation
-reads the windows intersecting a batch's time span and scores each live
-document at the relevant cutoffs. Storage is a local SQLite file. The
+scans visibility windows and skips vectors between the requested
+cutoffs. Storage is a local SQLite file. The
 standard install includes the Rust scanner and needs only Python's
 standard library at runtime.
 
@@ -124,9 +124,12 @@ authenticate a file. Open archives only from trusted sources.
    through the maximum tick. A minimum-tick release prevents any
    subtraction below that tick. Tombstones close earlier windows and
    remain available for evidence checks.
-3. Sort the batch by cutoff. Two binary searches find the contiguous
-   slice inside each live window. The scanner packs eight adjacent queries
-   together and adds products in coordinate order using binary64. Each
+3. Group adjacent cutoff ticks. SQLite skips windows between groups
+   before fetching vectors. If there are more than 128 groups, bridge
+   the smallest gaps to keep SQL statements bounded. The Rust scanner
+   checks every cutoff against each remaining window with two binary
+   searches, so bridging gaps only adds work. The scanner packs eight
+   adjacent queries together and adds products in coordinate order using binary64. Each
    query maintains its own heap ordered by score and lexical ID rank.
    After each block that heap contains the best k visible rows so far.
    Disjoint windows guarantee at most one candidate per ID.
@@ -140,6 +143,7 @@ is O(BD + Bk) plus a block of vectors. The reader targets 1 MiB of vector
 bytes per fetch, with at least one row and at most 4,096 rows. Allow for
 decoder copies, SQLite caches, input batches, variable-length IDs and
 any retained results. The largest individual record must fit in memory.
-A scan visits metadata, decodes vectors spanning the batch and performs
-one D-coordinate dot product per visible (probe, document) pair. Exact
+A scan visits window metadata, fetches the selected vectors and performs
+one D-coordinate dot product per visible (probe, document) pair.
+[Compare sparse and dense batches](../benchmarks/disk.md#sparse-cutoffs). Exact
 ranking can be expensive when most documents are live at most cutoffs.

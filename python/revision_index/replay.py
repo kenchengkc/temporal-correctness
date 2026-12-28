@@ -12,6 +12,9 @@ from importlib.resources import files
 from itertools import islice
 from typing import NotRequired, TypedDict
 
+from ._stages import Outcome, Repair, _diagnose, _ReadyTimes
+from ._stages import Readiness as Readiness
+from ._stages import backfill as backfill
 from .disk import ArchiveError, DiskIndex
 from .retrieval import (
     MAX_TICK,
@@ -52,6 +55,9 @@ class Evidence(TypedDict):
     available_at: str | None
     score: float | None
     status: Status
+    outcome: NotRequired[Outcome]
+    ready_at: NotRequired[str | None]
+    candidate_rank: NotRequired[int | None]
 
 
 class Result(TypedDict):
@@ -66,6 +72,7 @@ class Result(TypedDict):
     as_of: list[Evidence]
     filtered: list[Evidence]
     observed: NotRequired[list[Evidence]]
+    stages: NotRequired[dict[str, int]]
 
 
 class Report(TypedDict):
@@ -78,6 +85,7 @@ class Report(TypedDict):
     versions: dict[str, str]
     unix_seconds: bool
     queries: list[Result]
+    backfill: NotRequired[list[Repair]]
 
 
 class _Catalog:
@@ -106,12 +114,18 @@ class _Catalog:
             return None
         return self.records[key, steps[i - 1][1]]
 
+    def record(self, key: str, revision: int) -> _Record | None:
+        if self.disk is not None:
+            return self.disk._record(key, revision)
+        return self.records.get((key, revision))
+
+    def published_vectors(self) -> int:
+        if self.disk is not None:
+            return self.disk._published_vectors()
+        return sum(r.at is not None and not r.deleted for r in self.records.values())
+
     def evidence(self, key: str, revision: int, t: int, score: float | None) -> Evidence:
-        row = (
-            self.records.get((key, revision))
-            if self.disk is None
-            else self.disk._record(key, revision)
-        )
+        row = self.record(key, revision)
         at = row.at if row else None
         status: Status
         if row is None or at is None:
@@ -165,7 +179,6 @@ def _result(
     visible: int,
     k: int,
     catalog: _Catalog,
-    observed: Mapping[str, Sequence[Reference]] | None,
 ) -> Result:
     t = q.cutoff
     latest = [catalog.evidence(h.id, h.revision, t, h.score) for h in now]
@@ -188,28 +201,37 @@ def _result(
         as_of=exact,
         filtered=[h for h in latest if h["status"] == "visible"],
     )
-    if observed is not None:
-        # A defaultdict must not turn a missing query into a valid empty run.
-        refs = observed.get(q.id)
-        if refs is None:
-            raise ValueError(f"missing observed results for {q.id!r}")
-        if isinstance(refs, (str, bytes)) or not isinstance(refs, Sequence):
-            raise TypeError("expected a sequence of observed hits")
-        if len(refs) > k:
-            raise ValueError(f"more than k observed hits for {q.id!r}")
-        seen: set[tuple[str, int]] = set()
-        recorded = []
-        for ref in refs:
-            if not isinstance(ref, Reference):
-                raise TypeError("expected observed Reference objects")
-            _identity(ref.id, ref.revision)
-            pair = ref.id, ref.revision
-            if pair in seen:
-                raise ValueError(f"duplicate observed revision for {q.id!r}")
-            seen.add(pair)
-            recorded.append(catalog.evidence(ref.id, ref.revision, t, None))
-        result["observed"] = recorded
     return result
+
+
+def _trace(
+    row: Result,
+    catalog: _Catalog,
+    run: Mapping[str, Sequence[Reference]],
+    name: str,
+    limit: int | None = None,
+) -> list[Evidence]:
+    # A defaultdict must not turn a missing query into a valid empty run.
+    key = row["id"]
+    refs = run.get(key)
+    if refs is None:
+        raise ValueError(f"missing {name} results for {key!r}")
+    if isinstance(refs, (str, bytes)) or not isinstance(refs, Sequence):
+        raise TypeError(f"expected a sequence of {name} hits")
+    if limit is not None and len(refs) > limit:
+        raise ValueError(f"more than k {name} hits for {key!r}")
+    seen: set[tuple[str, int]] = set()
+    recorded = []
+    for ref in refs:
+        if not isinstance(ref, Reference):
+            raise TypeError(f"expected {name} Reference objects")
+        _identity(ref.id, ref.revision)
+        pair = ref.id, ref.revision
+        if pair in seen:
+            raise ValueError(f"duplicate {name} revision for {key!r}")
+        seen.add(pair)
+        recorded.append(catalog.evidence(ref.id, ref.revision, int(row["cutoff"]), None))
+    return recorded
 
 
 def _batch(
@@ -217,7 +239,6 @@ def _batch(
     catalog: _Catalog,
     group: list[tuple[Query, bytes]],
     k: int,
-    observed: Mapping[str, Sequence[Reference]] | None,
 ) -> Iterator[Result]:
     # One question may be asked at many snapshots. A query of the final
     # corpus only needs scoring once per distinct vector in this batch.
@@ -234,7 +255,7 @@ def _batch(
     for q, vec in group:
         _, latest = answers[MAX_TICK, vec]
         n, exact = answers[q.cutoff, vec]
-        yield _result(q, latest, exact, n, k, catalog, observed)
+        yield _result(q, latest, exact, n, k, catalog)
 
 
 def iter_replay(
@@ -244,6 +265,8 @@ def iter_replay(
     k: int = 5,
     batch_size: int = 128,
     observed: Mapping[str, Sequence[Reference]] | None = None,
+    readiness: Iterable[Readiness] | None = None,
+    candidates: Mapping[str, Sequence[Reference]] | None = None,
 ) -> Iterator[Result]:
     """Yield query results in order. Exhaust the iterator to validate all inputs.
 
@@ -252,10 +275,14 @@ def iter_replay(
     """
     _integer(k, "k", 1, MAX_TICK)
     _integer(batch_size, "batch_size", 1, MAX_TICK)
+    if candidates is not None and observed is None:
+        raise ValueError("candidate results require an observed run")
     catalog = _Catalog(index)
     with closing(sqlite3.connect("")) as ledger:
         ledger.execute("PRAGMA cache_size=-2048")
         ledger.execute("CREATE TABLE seen (key TEXT PRIMARY KEY) WITHOUT ROWID")
+
+        ready = _ReadyTimes(ledger, catalog, readiness) if readiness is not None else None
 
         def prepare() -> Iterator[tuple[Query, bytes]]:
             for q in queries:
@@ -273,11 +300,23 @@ def iter_replay(
         n = 0
         while group := list(islice(items, batch_size)):
             n += len(group)
-            yield from _batch(index, catalog, group, k, observed)
+            for row in _batch(index, catalog, group, k):
+                if observed is not None:
+                    row["observed"] = _trace(row, catalog, observed, "observed", k)
+                if ready is not None or candidates is not None:
+                    pool = (
+                        None
+                        if candidates is None
+                        else _trace(row, catalog, candidates, "candidate")
+                    )
+                    _diagnose(row, ready, pool)
+                yield row
         if n == 0:
             raise ValueError("expected at least one query")
         if observed is not None and len(observed) != n:
             raise ValueError("unexpected query id in observed run")
+        if candidates is not None and len(candidates) != n:
+            raise ValueError("unexpected query id in candidate run")
 
 
 def replay(
@@ -287,6 +326,8 @@ def replay(
     k: int = 5,
     batch_size: int = 128,
     observed: Mapping[str, Sequence[Reference]] | None = None,
+    readiness: Iterable[Readiness] | None = None,
+    candidates: Mapping[str, Sequence[Reference]] | None = None,
     title: str = "Historical retrieval",
     versions: Mapping[str, str] | None = None,
     unix_seconds: bool = False,
@@ -295,13 +336,25 @@ def replay(
 
     The observed mapping must cover the supplied query IDs exactly. To avoid
     misaligning runs, represent an empty result explicitly with an empty list.
+    Readiness covers each published, non-deleted input row exactly once.
+    A candidate pool must include every observed hit for that query.
     Reports include IDs, optional query text and scores, never embedding vectors.
     """
     _integer(k, "k", 1, MAX_TICK)
     labels = _labels(title, versions)
-    results = list(iter_replay(index, queries, k=k, batch_size=batch_size, observed=observed))
+    results = list(
+        iter_replay(
+            index,
+            queries,
+            k=k,
+            batch_size=batch_size,
+            observed=observed,
+            readiness=readiness,
+            candidates=candidates,
+        )
+    )
     stats = index.stats
-    return Report(
+    report = Report(
         schema_version=1,
         title=title,
         k=k,
@@ -312,6 +365,9 @@ def replay(
         unix_seconds=unix_seconds,
         queries=results,
     )
+    if readiness is not None:
+        report["backfill"] = list(backfill(results))
+    return report
 
 
 def summarize(report: Report) -> dict[str, int]:
@@ -325,14 +381,14 @@ def summarize_results(rows: Iterable[Result]) -> dict[str, int]:
     first = next(it, None)
     if first is None:
         raise ValueError("expected at least one result")
-    totals = _empty_counts("observed" in first)
+    totals = _empty_counts(first)
     _accumulate(totals, first)
     for row in it:
         _accumulate(totals, row)
     return totals
 
 
-def _empty_counts(observed: bool) -> dict[str, int]:
+def _empty_counts(row: Result) -> dict[str, int]:
     totals = dict.fromkeys(
         (
             "queries",
@@ -350,7 +406,9 @@ def _empty_counts(observed: bool) -> dict[str, int]:
         ),
         0,
     )
-    if observed:
+    if "stages" in row:
+        totals.update(dict.fromkeys(row["stages"], 0))
+    if "observed" in row:
         totals.update(
             observed_hits=0,
             observed_invalid=0,
@@ -364,6 +422,13 @@ def _empty_counts(observed: bool) -> dict[str, int]:
 def _accumulate(totals: dict[str, int], q: Result) -> None:
     if ("observed" in q) != ("observed_hits" in totals):
         raise ValueError("inconsistent observed trace coverage")
+    stages = q.get("stages", {})
+    if ("ready_hits" in totals) != ("ready_hits" in stages) or (
+        "candidate_hits" in totals
+    ) != ("candidate_hits" in stages):
+        raise ValueError("inconsistent diagnostic coverage")
+    for name, count in stages.items():
+        totals[name] += count
     totals["queries"] += 1
     totals["eligible_queries"] += bool(q["eligible"])
     totals["latest_hits"] += len(q["latest"])

@@ -1,12 +1,13 @@
 # Audit a retrieval pipeline
 
-Use this guide when a question has a timestamp and the knowledge base has
-changed. You need one record per document revision, a cutoff per question
-and embeddings from the same vector space. A recorded run is optional.
+Provide a history of document revisions, dated queries and embeddings
+in one vector space. Add a recorded run to check an external retriever.
+If you also logged [candidate lists or embedding readiness](diagnosis.md),
+you can see where hits were lost.
 
-The CLI reads local files, including [Parquet embeddings](parquet.md). The engine uses no model service, vector database
-or Python ML packages. If you want to generate new embeddings, the
-[MiniLM example](../examples/sklearn_history/README.md) shows one way.
+Use local JSON Lines or [Parquet files](parquet.md). The engine runs
+offline. The optional [MiniLM example](../examples/sklearn_history/README.md)
+shows how to generate embeddings.
 
 ## Try the smallest complete run
 
@@ -20,8 +21,7 @@ revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
   --run "$d/run.jsonl" --min-recall 1 --html demo.html --out demo.json
 ```
 
-Open `demo.html` locally. The supplied run gets all six exact hits. Switch
-to **Latest** and look at `q1`. Both results arrived too late. Switch to
+Open `demo.html` locally. The supplied run gets all six exact hits. Select **Latest** and look at `q1`. Both results arrived too late. Switch to
 **Post-filter** and the list is empty. **As of query time** still has the
 original guide and note. In `q2` both latest hits are valid at the cutoff,
 yet one has displaced a better result. Checking timestamps on returned
@@ -32,6 +32,7 @@ rows alone misses this error.
 | Need | Command options |
 | --- | --- |
 | Interactive inspection of a small run | `--html FILE` and optionally `--out FILE` |
+| Rank delayed embeddings by recoverable hits | [`--readiness FILE --backfill FILE`](diagnosis.md) |
 | Summary counts only | Omit all output paths |
 | One result per query with bounded buffering | `--jsonl FILE --batch-size 128` |
 | Check quality separately for each release | [`--by-time FILE` and `--min-bucket-recall`](#diagnose-a-single-bad-release) |
@@ -40,9 +41,7 @@ rows alone misses this error.
 | Read [Parquet](parquet.md) questions and any unarchived documents | `--parquet` |
 
 Summary and JSON Lines modes consume batches in order and store query IDs
-and recorded hits on disk. A query with an explicit empty hit list is valid.
-Omitting the query's row from a supplied trace is an input error. Choose one output mode per run. Full JSON and HTML reports can be written
-together.
+and recorded hits on disk. Pick one output mode per run. You can write full JSON and HTML together.
 
 ## Input contract
 
@@ -63,9 +62,10 @@ adds date labels to the viewer and leaves the comparisons unchanged.
   into chunks upstream. Keep chunk IDs stable or explicitly delete old chunks.
 - `revision` is an unsigned 64-bit integer, unique within that ID. Higher
   numbers take precedence even when rows are unsorted or arrive out of order.
-- `available_at` is the first tick when the retrieval system could use
-  the revision, including ingestion delay. A null time excludes that
-  revision at every cutoff. It remains available for trace diagnostics.
+- `available_at` is the first tick when the reference corpus should include
+  the revision. A null time excludes it from all rankings. To separate
+  publication from indexing delay, use the publication tick here and
+  supply a [readiness log](diagnosis.md).
 - `vector` must be a nonempty finite array of the common dimension or null
   for a deletion. A deletion suppresses earlier revisions through the next
   higher visible live revision. A zero vector is a valid live row.
@@ -103,7 +103,9 @@ adapter](../examples/sklearn_history/FAISS.md).
 ## Run it in CI
 
 The command writes counts as JSON to stdout. `--out` writes the full JSON
-report and `--html` creates the interactive viewer. Choose new output paths.
+report and `--html` creates the interactive viewer. Choose new paths on a
+filesystem that supports hard links. Each file appears only after writing
+finishes. Two files publish separately.
 A report contains query text, identifiers, clocks and scores. It omits
 embedding vectors. Omit `text` for sensitive prompts and treat exported
 reports as sensitive when IDs or labels contain private information.
@@ -114,7 +116,7 @@ reports as sensitive when IDs or labels contain private information.
 | 1 | A recorded hit was invalid, or exact-set recall fell below `--min-recall` or `--min-bucket-recall` |
 | 2 | Input, options or output paths were invalid, or a requested recall gate had no expected hits |
 
-Running without `--run` is descriptive. With `--run`, invalid hits always
+Without `--run`, there is no recall gate. With `--run`, invalid hits always
 fail, including unverifiable hits. To catch a retriever that returns too
 little evidence, also set `--min-recall` in [0, 1]. It requires a positive
 total number of expected hits. Both gates compare the exact fraction of
@@ -223,7 +225,6 @@ inputs. The convenience functions `replay` and `summarize` operate on
 a complete report.
 
 Each visible document costs one exact dot product. This makes the engine
-useful as a reference for evaluating another retriever. It does not model
-access permissions, retriever training dates, learned reranking or answer
-quality. Evaluate each permission scope separately. See [design and
+useful as a reference for evaluating another retriever. Evaluate each permission scope separately. A replay cannot establish
+training cutoffs or answer quality. See [design and
 complexity](retrieval-design.md) and [CPU measurements](../benchmarks/retrieval.md).

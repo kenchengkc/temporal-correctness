@@ -1,4 +1,4 @@
-"""Record top-five Faiss results for revision-replay from the scikit-learn example."""
+"""Record top-five Faiss results for revision-replay from JSONL inputs."""
 
 from __future__ import annotations
 
@@ -39,8 +39,27 @@ def _matrix(rows: list[Row]) -> NDArray[np.float32]:
 
 
 def trace(
-    documents: list[Row], queries: list[Row], *, historical: bool, delayed: bool = False
+    documents: list[Row],
+    queries: list[Row],
+    *,
+    historical: bool,
+    delayed: bool = False,
+    readiness: list[Row] | None = None,
 ) -> list[Row]:
+    ready = None
+    if readiness is not None:
+        if not historical or delayed:
+            raise ValueError("a readiness schedule requires historical mode")
+        ready = {(r["id"], r["revision"]): r["ready_at"] for r in readiness}
+        published = {
+            (d["id"], d["revision"]): d["available_at"]
+            for d in documents
+            if d["vector"] is not None and d["available_at"] is not None
+        }
+        if len(ready) != len(readiness) or ready.keys() != published.keys():
+            raise ValueError("expected one ready time per published vector")
+        if any(t is not None and t < published[key] for key, t in ready.items()):
+            raise ValueError("ready time precedes publication")
     if len({(d["id"], d["revision"]) for d in documents}) != len(documents):
         raise ValueError("duplicate document revision")
     if len({q["id"] for q in queries}) != len(queries):
@@ -63,6 +82,12 @@ def trace(
             # Simulate an embedding job that missed the last release. Metadata
             # is current, so superseded documents and deletions stay hidden.
             live = [row for row in live if row["available_at"] != final_release]
+        if ready is not None:
+            live = [
+                row
+                for row in live
+                if (tick := ready[row["id"], row["revision"]]) is not None and tick <= cutoff
+            ]
         if not live:
             continue
         matrix = _matrix(live)
@@ -88,6 +113,9 @@ def main() -> None:
         "directory", type=Path, help="contains documents.jsonl and queries.jsonl"
     )
     parser.add_argument("--mode", required=True, choices=["final", "historical", "delayed"])
+    parser.add_argument(
+        "--readiness", type=Path, help="JSONL readiness log for historical mode"
+    )
     parser.add_argument("--out", required=True, type=Path, help="new JSONL file")
     args = parser.parse_args()
     faiss.omp_set_num_threads(1)
@@ -97,6 +125,7 @@ def main() -> None:
             _read(args.directory / "queries.jsonl"),
             historical=args.mode != "final",
             delayed=args.mode == "delayed",
+            readiness=_read(args.readiness) if args.readiness else None,
         )
         with args.out.open("x", encoding="utf-8") as f:
             for row in rows:

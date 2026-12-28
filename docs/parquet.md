@@ -1,11 +1,10 @@
 # Replay embeddings from Parquet
 
-Use the optional `parquet` extra to read one local file at a time with
-PyArrow and NumPy. Build a [disk archive](archive.md) once, then replay
-different query files without loading the corpus into memory. The example
-also uses Polars to write two small input files.
-
-From the checkout, install with Python 3.11+ and Rust 1.89+.
+Build a [disk archive](archive.md) once and replay multiple query files
+without loading the corpus into memory. The `parquet` extra uses PyArrow
+and NumPy to read one local file at a time. This example uses Polars
+to write the inputs. Install from the checkout with Python 3.11+ and
+Rust 1.89+.
 
 ```sh
 python -m pip install '.[parquet,polars]'
@@ -13,7 +12,7 @@ python -m pip install '.[parquet,polars]'
 
 ## A deletion between two queries
 
-The guide is the best match at tick 3. At tick 4 a deletion takes effect.
+The guide is the best match at tick 3. A deletion hides it at tick 4.
 Filtering today's results for the earlier query would miss the guide.
 
 ```python
@@ -46,12 +45,12 @@ revision-archive build docs.parquet docs.ri --dimension 2 --parquet
 revision-replay docs.ri queries.parquet --archive --parquet -k 1 --jsonl results.jsonl
 ```
 
-Both queries find their targets in `as_of`. Only the second finds its
-target in `filtered`. The totals include `as_of_target_hits=2` and
-`filtered_target_hits=1`. For a small corpus, run the same comparison in
-memory with `revision-replay docs.parquet queries.parquet --parquet -k 1`.
-Without `--archive`, `--parquet` applies to both inputs. A recorded
-[retrieval run](retrieval.md#recorded-results) stays in JSON Lines.
+Historical search finds both targets (`as_of_target_hits=2`). Filtering
+the latest results finds only the second (`filtered_target_hits=1`).
+
+For a small corpus, run `revision-replay docs.parquet queries.parquet --parquet -k 1`
+in memory. Without `--archive`, `--parquet` applies to both inputs. A
+[recorded run](retrieval.md#recorded-results) still uses JSON Lines.
 
 ## Column types
 
@@ -69,20 +68,20 @@ every value is null or every list is empty.
 | Queries | `text`, `snapshot` | Optional UTF-8 strings. Omitted columns default to empty strings. |
 | Queries | `relevant` | Optional list of unique, nonempty UTF-8 document IDs. Defaults to an empty sequence. |
 
-Ticks must fit signed 64-bit integers. Convert timestamps to a shared
-integer unit before writing. Boolean and floating-point columns cannot
-represent ticks or revisions here. A supplied optional query field
-cannot be null.
+Convert timestamps to signed 64-bit ticks in one unit before writing.
+Boolean and floating-point columns are invalid for ticks and revisions.
+Optional query fields cannot be null when present.
 
-Variable, large and fixed-size lists are accepted. Each live vector must
-have the same positive width as the index, including versions with unknown
-availability. Coordinates must be non-null and finite after conversion
-from float16, float32 or float64 to float32. For nullable vectors,
-`pl.List(pl.Float32)` works across more Parquet writers. Some older
-PyArrow versions misread null fixed-size lists as empty lists. The reader
-can relax the fixed-size annotation when the physical schema matches,
-then checks the original width itself. If decoding fails, use variable
-lists or upgrade PyArrow.
+Use variable, large or fixed-size lists. Every non-null vector must match
+the index's positive width, even for revisions with unknown availability.
+Coordinates must be non-null and finite after conversion from float16,
+float32 or float64 to float32.
+
+For nullable vectors, prefer `pl.List(pl.Float32)`. Some older PyArrow
+versions misread null fixed-size lists as empty lists. When the physical
+schema matches, the reader relaxes the fixed-size annotation and checks
+the original width itself. If decoding fails, use variable lists or
+upgrade PyArrow.
 
 ## Python streaming
 
@@ -99,21 +98,20 @@ with DiskIndex.build("second.ri", rows, dimension=2) as index:
 ```
 
 The readers use single-threaded Arrow batches of up to 1,024 rows by
-default. Batch size limits row count. Decoding also needs file metadata,
-compressed pages and buffers whose sizes depend on the writer and data.
-Float32 vectors are read-only NumPy views. Retaining one can keep its
-batch buffer alive. Pass the iterators directly to consumers and exhaust
-them to check every row. Errors can occur after a valid prefix.
-The separate `iter_replay` batch size (`--batch-size` on the CLI)
-controls how many questions share a scan of the archive.
+default. Memory also depends on file metadata, compressed pages and
+decoding buffers. Keeping a float32 vector can retain its entire batch
+because it's a read-only NumPy view. Pass the iterators directly to
+consumers and exhaust them to catch errors in later rows.
+
+The separate `iter_replay` batch size (`--batch-size` on the CLI) controls
+how many questions share one archive scan.
 
 ## Reproduce the delayed-release audit with Polars
 
-Start with the [generated scikit-learn inputs](../examples/sklearn_history/README.md#reproduce-the-experiment).
-The following conversion uses variable-length document vectors for
-deletions and fixed-size query vectors for a 384-coordinate encoder.
-It materializes the small example in Polars. For larger inputs, write
-each Parquet file directly from your embedding job.
+Start with the [scikit-learn inputs](../examples/sklearn_history/README.md#reproduce-the-experiment).
+Use variable-length lists for documents with deletions and fixed-size
+lists for 384-coordinate queries. This example loads each file in Polars.
+For larger inputs, write Parquet directly from the embedding job.
 
 ```python
 from pathlib import Path
@@ -128,10 +126,10 @@ for stem in ("documents", "queries"):
     )
 ```
 
-The published [Faiss trace](../examples/sklearn_history/delayed.jsonl)
-deliberately withholds embeddings for the last release. Its overall
-recall passes 95%. Running the per-release check below exits 1 and
-writes all seven intervals.
+The [Faiss run](../examples/sklearn_history/delayed.jsonl) withheld
+embeddings for the last release. Overall recall passed 95%, but the
+last release fell below that threshold. The per-release check exits
+with 1 and writes all seven intervals.
 
 ```sh
 d=sklearn-run

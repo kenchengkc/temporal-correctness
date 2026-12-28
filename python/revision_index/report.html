@@ -11,7 +11,7 @@
   --ink: #142f30; --muted: #526664; --rule: #d7e0dc; --paper: #f4f6f2;
   --mint: #e7f3ee; --teal: #006456; --rust: #a13f1b;
   --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --hatch: repeating-linear-gradient(130deg,#efd1bf 0 1px,#fff3ec 1px 5px);
+  --hatch: repeating-linear-gradient(130deg,#e4ae91 0 1px,#fff1e7 1px 5px);
 }
 * { box-sizing: border-box }
 [hidden] { display: none !important }
@@ -40,7 +40,7 @@ h1 { font-size: clamp(1.65rem,3vw,2.25rem); line-height: 1.14; letter-spacing: -
 .metric strong { font-weight: 550; font-size: clamp(3rem,5.4vw,4.25rem); letter-spacing: -.06em; line-height: 1.2; margin: 7px 0 }
 .metric p { font-size: .94rem; text-wrap: pretty }
 #observations { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--rule) }
-.alert { color: var(--rust) }
+.alert,.metric .alert { color: var(--rust) }
 h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .plot { min-width: 0 }
 .plot p { font-size: .87rem; margin: 3px 0 12px }
@@ -49,15 +49,22 @@ h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .bar-button { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; grid-template-rows: auto 72px auto;
   padding: 6px; gap: 5px; border-radius: 6px; font: .78rem var(--mono); align-items: center }
 .bar-button[aria-pressed=true] { box-shadow: 0 0 0 1px #76ab9e inset; background: var(--mint); color: var(--teal) }
-.stack { height: 100%; width: min(66%,64px); display: flex; align-items: flex-end; background: var(--hatch);
-  border-radius: 3px; overflow: hidden; outline: 1px solid #e2bfa9; outline-offset: -1px }
-.stack.empty { background: #ebefed; outline-color: var(--rule) }
-.fill { background: #117b6e; width: 100%; z-index: 1 }
+.stack { height: 100%; width: min(66%,64px); display: flex; flex-direction: column-reverse;
+  border-radius: 3px; overflow: hidden; background: #ebefed }
+.stack span { flex: var(--n); background: var(--paint) }
+.retrieved { --paint: #117b6e }
+.pending { --paint: repeating-linear-gradient(90deg,#efb654 0 3px,#ffda8b 3px 5px) }
+.missed { --paint: var(--hatch) }
+.dropped { --paint: #9b8fcb }
 .bar-name { min-width: 0; font-size: .78rem; color: var(--muted); width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.bar-button:only-child { grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto 22px; gap: 8px }
+.bar-button:only-child .bar-name { grid-area: 1 / 1; text-align: left }
+.bar-button:only-child b { grid-area: 1 / 2 }
+.bar-button:only-child .stack { grid-area: 2 / 1 / 3 / -1; width: 100%; height: 100%; flex-direction: row }
 .legend { gap: 7px 16px; flex-wrap: wrap; font-size: .8rem; margin-top: 12px }
 .legend span { display: flex; align-items: center; gap: 6px }
-.legend span::before { content: ""; width: 11px; height: 11px; background: #117b6e; border-radius: 2px }
-.legend span+span::before { background: var(--hatch); outline: 1px solid #e2bfa9; outline-offset: -1px }
+.legend span::before { content: ""; width: 11px; height: 11px; background: var(--paint); border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #142f3026 }
 #recovery { grid-column: 1 / -1; display: flex; align-items: center; gap: 36px; padding: 16px 27px;
   border-top: 1px solid var(--rule); background: #f9fbf9; border-radius: 0 0 12px 12px }
 #recovery p { font-size: .85rem; margin-top: 2px; color: var(--muted) }
@@ -67,13 +74,38 @@ h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .measure b { font-family: var(--mono); font-size: .9rem }
 .track { display: block; height: 6px; background: #e2e9e6; border-radius: 3px; margin-top: 7px }
 .track span { display: block; height: 100%; border-radius: inherit; background: #117b6e }
-.explore { margin-top: 20px }
+.explore,.plan { margin-top: 20px }
+.plan { display: grid; grid-template-columns: 1fr 1.25fr }
+.forecast,.order { min-width: 0; padding: 18px 24px }
+.forecast { background: #f9fbf9; border-radius: 12px 0 0 12px; border-right: 1px solid var(--rule) }
+.plan p { font-size: .86rem; margin-top: 5px; color: var(--muted) }
+.ceiling { font-size: 1.75rem; font-weight: 600; letter-spacing: -.04em; margin-top: 6px }
+#ceiling { color: var(--teal) }
+#snapshot-gain { color: var(--teal); font-weight: 600; overflow-wrap: anywhere }
+.curve { display: block; width: calc(100% - 16px); height: 70px; margin: 14px 8px 0;
+  background: repeating-linear-gradient(to top,#dae3dd 0 1px,transparent 1px 50%) }
+.curve path,.curve line { vector-effect: non-scaling-stroke }
+#budget { display: block; width: 100%; height: 32px; margin: 0; cursor: pointer; accent-color: var(--teal) }
+.forecast label,.order .bar { font-size: .86rem }
+.order .bar { gap: 6px; justify-content: start }
+.order h3 { margin-right: auto }
+.order .arrow { height: 32px; width: 32px; min-height: 32px; font-size: 1.15rem }
+#priorities { margin-top: 8px }
+.priority { display: flex; gap: 10px; align-items: baseline; padding: 10px 4px; text-align: left; width: 100%;
+  border-top: 1px solid var(--rule); font: .8rem/1.45 var(--mono) }
+.priority .rank { flex-shrink: 0; text-align: center; min-width: 3ch; border-radius: 3px; background: #eff2ef }
+.priority.selected .rank { color: white; background: var(--teal) }
+.priority strong { margin-left: auto; color: var(--teal); white-space: nowrap }
+.compact .curve { display: none }
+.compact #budget { margin-top: 8px }
 .controls { justify-content: space-between; flex-wrap: wrap; padding: 14px 23px; border-bottom: 1px solid var(--rule) }
 .search { display: flex; align-items: center; margin-left: auto; gap: 8px; background: #f9faf9;
   padding: 0 10px; border: 1px solid #bccac4; border-radius: 6px; min-height: 38px; color: var(--muted) }
 .search:focus-within { outline: 3px solid #145bb4; outline-offset: 1px }
 input { min-width: 0; width: 240px; color: var(--ink); font-size: .88rem }
-input:focus-visible { outline: 0 }
+.search input:focus-visible { outline: 0 }
+#facet { border: 1px solid #bccac4; border-radius: 6px; min-height: 38px; padding: 0 8px; font-size: .88rem; max-width: 100% }
+#scope { padding: 8px 23px; background: var(--mint); color: var(--teal); font-size: .88rem }
 svg { flex-shrink: 0 }
 .query-nav { gap: 5px }
 .picker { display: flex; align-items: center; position: relative; min-height: 38px; border-radius: 5px; padding-right: 6px }
@@ -89,7 +121,7 @@ svg { flex-shrink: 0 }
 #text { font-size: clamp(1.18rem,2vw,1.43rem); font-weight: 550; line-height: 1.35; letter-spacing: -.022em }
 #context { font-size: .9rem; margin-top: 7px }
 #context b { color: var(--teal); font-weight: 600 }
-#context span { padding: 0 8px; color: #a0adaa }
+#context strong { display: inline-block }
 #empty { padding: 30px 24px }
 .results { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-top: 1px solid var(--rule) }
 .column + .column { border-left: 1px solid var(--rule) }
@@ -116,8 +148,9 @@ li.invalid { background: #fff8f4 }
 .score { text-align: right; font-size: .8rem; min-width: 6ch }
 .hit-meta { margin: 6px 0 0 calc(2ch + 14px); gap: 5px 10px; flex-wrap: wrap; font-size: .77rem; color: var(--muted) }
 .status { border-radius: 4px; padding: 1px 6px; color: var(--teal); background: var(--mint); font-weight: 550 }
-.invalid .status { color: var(--rust); background: #ffe5d5 }
-.unknown .status { color: #674814; background: #f6efd6 }
+.invalid .status,.missed .status { color: var(--rust); background: #ffe5d5 }
+.unknown .status,.pending .status { color: #674814; background: #f6efd6 }
+.dropped .status { color: #544082; background: #f0ecfa }
 .target { color: #564098; font-weight: 550 }
 .none { font-size: .92rem; background: #fafbf9; padding: 22px; color: var(--muted) }
 details { font-size: .875rem }
@@ -129,6 +162,11 @@ details b { color: var(--ink) }
 #method { margin-top: 16px }
 #method summary { padding-left: 0 }
 #method p { margin-left: 0 }
+@media (max-width: 1080px) {
+  .controls:has(#facet:not([hidden])) .search { order: 3; width: 100% }
+  .query-nav { margin-left: auto }
+  .search input { flex: 1 }
+}
 @media (max-width: 920px) {
   .overview { grid-template-columns: 1fr }
   .metric { border: 0; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 26px }
@@ -140,14 +178,21 @@ details b { color: var(--ink) }
   #recovery > div:first-child { flex: 1 0 100% }
   .column-heading,li { padding: 12px 14px }
   .column-heading { min-height: 61px }
+  .forecast,.order { padding: 16px 20px }
 }
 @media (max-width: 740px) {
   .results { display: block }
+  .plan { display: block }
+  .forecast,.order { padding: 16px }
+  .forecast { border: 0; border-radius: 12px 12px 0 0; border-bottom: 1px solid var(--rule) }
   .column + .column { border: 0; border-top: 2px solid var(--rule) }
   .column-heading { min-height: 52px }
   .search { order: 3; width: 100%; min-height: 44px }
   input { width: 100%; font-size: 1rem }
-  .arrow { width: 44px; height: 44px }
+  .arrow,.order .arrow { width: 44px; height: 44px }
+  #facet,#reset { order: 2; min-height: 44px }
+  #facet { font-size: 1rem; flex-grow: 1 }
+  .controls h2 { max-width: calc(100% - 204px) }
   .tabs button { padding: 8px 10px }
   .controls { gap: 12px 6px }
   .metric,.plot,.controls,.question,summary { padding: 16px }
@@ -156,8 +201,7 @@ details b { color: var(--ink) }
   .bar-button { display: grid; grid-template-columns: 22% 1fr 7ch; grid-template-rows: auto;
     width: 100%; min-height: 36px; gap: 10px; padding: 6px 9px; justify-items: end }
   .bar-name { grid-row: 1; grid-column: 1; text-align: left }
-  .stack { grid-row: 1; grid-column: 2; width: 100%; height: 13px }
-  .fill { height: 100% !important; width: var(--fraction) }
+  .stack { grid-row: 1; grid-column: 2; width: 100%; height: 13px; flex-direction: row }
   .intro { padding: 17px 0; gap: 7px }
   #metadata { font-size: .73rem; text-wrap: balance }
   .metric { gap: 7px 15px }
@@ -176,13 +220,13 @@ details b { color: var(--ink) }
   .mast .eyebrow { letter-spacing: .02em }
   .metric { grid-template-columns: auto minmax(0,1fr); column-gap: 12px }
   .metric strong { font-size: 2.1rem }
-  .controls h2 { font-size: .95rem }
+  .controls h2 { font-size: .95rem; max-width: calc(100% - 188px) }
   .query-nav { gap: 2px }
   #counter { margin: 0 4px; font-size: .8rem }
 }
 @media (forced-colors: active) {
   .stack { border: 1px solid CanvasText }
-  .fill { background: Highlight; forced-color-adjust: none }
+  .stack .retrieved { background: Highlight; forced-color-adjust: none }
   [aria-pressed=true] { border: 2px solid Highlight }
 }
 </style>
@@ -204,24 +248,51 @@ details b { color: var(--ink) }
   </div>
   <section class="panel overview" aria-label="All query results">
     <div class="metric">
-      <h2 class="eyebrow">Invalid latest hits</h2>
+      <h2 class="eyebrow" id="metric">Invalid latest hits</h2>
       <strong id="rate"></strong>
       <p id="totals"></p>
       <p id="observations" hidden></p>
     </div>
     <div class="plot">
-      <h2>Top-k overlap after filtering</h2>
+      <h2 id="plot-title">Top-k overlap after filtering</h2>
       <p class="muted" id="caption"></p>
       <div id="chart" role="group" aria-label="Filter queries by snapshot. Select a snapshot again to clear."></div>
-      <div class="legend"><span>Recovered</span><span>Missed</span></div>
+      <div class="legend" id="legend"></div>
     </div>
     <div id="recovery" hidden>
       <div><h2>Queries with a target hit</h2><p>Among queries with a visible target</p></div>
     </div>
   </section>
-  <section class="panel explore" aria-label="Explore individual queries">
+  <section id="plan" class="panel plan" aria-labelledby="backfill-title" hidden>
+    <div class="forecast">
+      <h2 id="backfill-title">Recall ceiling with backfill</h2>
+      <div class="ceiling"><span id="baseline"></span> → <span id="ceiling"></span></div>
+      <p id="assumption">Assumes exact search and immediate indexing of the selected revisions.</p>
+      <p id="snapshot-gain" aria-live="polite" hidden></p>
+      <svg class="curve" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true">
+        <clipPath id="prefix"><rect id="shown" height="36"/></clipPath>
+        <path id="area" fill="#d5ebe3" clip-path="url(#prefix)"/>
+        <path id="line" stroke="#117b6e" stroke-width="2" stroke-linejoin="round" fill="none"/>
+        <line id="cursor" y1="0" y2="36" stroke="#142f30" stroke-width="1.5" stroke-dasharray="3 3"/>
+      </svg>
+      <input id="budget" type="range" min="0" step="1" aria-label="Revisions to backfill" aria-describedby="assumption">
+      <label class="bar" for="budget"><span>Revisions to backfill <b id="selected"></b></span>
+        <strong id="gain"></strong></label>
+    </div>
+    <div class="order">
+      <div class="bar">
+        <h3>Revisions by gain</h3>
+        <button id="earlier" class="arrow" aria-label="Previous revisions">←</button>
+        <button id="later" class="arrow" aria-label="Next revisions">→</button>
+      </div>
+      <p>Ranked by extra hits. Select a revision to see its queries.</p>
+      <div id="priorities"></div>
+    </div>
+  </section>
+  <section id="explore" class="panel explore" aria-label="Explore individual queries">
     <div class="controls">
       <h2>Query explorer</h2>
+      <select id="facet" aria-label="Filter by outcome" hidden><option value="">All queries</option></select>
       <button id="reset" type="button" hidden>Clear filters</button>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
@@ -237,6 +308,7 @@ details b { color: var(--ink) }
         <button id="next" type="button" class="arrow" aria-label="Next query"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
     </div>
+    <p id="scope" hidden></p>
     <p id="empty" hidden>No matching queries. Try another search or clear the filters.</p>
     <div id="detail">
       <div class="question" aria-live="polite" aria-atomic="true">
@@ -247,9 +319,9 @@ details b { color: var(--ink) }
         <div class="column">
           <div class="bar column-heading">
             <div class="tabs" role="group" aria-label="Comparison method">
+              <button id="observed" type="button" hidden>Observed</button>
               <button id="latest" type="button">Latest</button>
               <button id="filtered" type="button">Post-filter</button>
-              <button id="observed" type="button" hidden>Observed</button>
             </div>
             <span id="compared-count" class="muted"></span>
           </div>
@@ -274,11 +346,10 @@ details b { color: var(--ink) }
     <p><b>Latest</b> ranks the final corpus. <b>Post-filter</b> drops invalid hits from that list
       without filling the gaps. <b>As of query time</b> ranks only the document revisions visible at
       the requested cutoff. A higher revision can replace or delete a document.</p>
-    <p><b>Overlap</b> counts exact document and revision pairs common to the post-filtered and as-of
-      results, divided by the number of as-of hits across queries in that snapshot. A retained hit
-      can fall below the top k when the historical corpus is restored. A dash means no as-of hits.
-      Select a bar to filter the explorer. If the same question is available, it stays selected.
-      The overview always describes the full report.</p>
+    <p><b>Recall</b> counts exact ID and revision pairs recovered, divided by all as-of hits.
+      The chart uses the observed run when available, then vector readiness,
+      then post-filtered results. A dash means no as-of hits.
+      The backfill order always uses all queries.</p>
     <p><b>Visible</b> means the revision was current at the cutoff. A <b>future</b> revision arrived
       later. A <b>superseded</b> revision had already been replaced. A <b>deleted</b> document was
       unavailable after a deletion. <b>Unknown</b> means the hit could not be verified.</p>
@@ -289,6 +360,10 @@ details b { color: var(--ink) }
       Values below document IDs identify the revision and when it became available.</p>
     <p id="observed-note" hidden><b>Observed</b> shows a supplied retrieval trace in its original
       order. Its scores may use a different scale. A dash indicates a missing value.</p>
+    <p id="stage-note" hidden><b>Pending</b> means the embedding was unavailable at query time.
+      <b>Missed</b> hits were absent from the candidate pool or, when no pool was recorded,
+      from the final results. Without a readiness log, these may include indexing delays.
+      <b>Dropped</b> candidates never reached the final list.</p>
     <p id="corpus"></p>
   </details>
 </main>
@@ -299,13 +374,20 @@ const $ = id => document.getElementById(id);
 const report = JSON.parse($("report").textContent);
 const queries = report.queries;
 const count = number => number.toLocaleString("en-US");
-const pct = (a,b) => b ? (100*a/b).toFixed(1) + "%" : "—";
+function pct(a,b) {
+  if (!b) return "—";
+  const value = (100*a/b).toFixed(1);
+  if (a && value === "0.0") return "<0.1%";
+  if (a < b && value === "100.0") return ">99.9%";
+  return value + "%";
+}
 const label = (n,s,plural=s+"s") => count(n) + " " + (n === 1 ? s : plural);
-function when(tick) {
+function when(tick,seconds=false) {
   if (tick == null) return "—";
   const t = Number(tick);
   if (!report.unix_seconds || !Number.isSafeInteger(t) || Math.abs(t) > 8640000000000) return tick;
-  return new Date(t * 1000).toISOString().split("T")[0] + " UTC";
+  const stamp = new Date(t * 1000).toISOString();
+  return (seconds ? stamp.replace("T"," ").replace(".000Z","") : stamp.split("T")[0]) + " UTC";
 }
 function element(tag, text, style) {
   const el = document.createElement(tag);
@@ -320,48 +402,87 @@ $("metadata").textContent = [label(queries.length,"query","queries"),
   label(report.rows,"row"), label(report.dimension,"dimension"), "k=" + count(report.k)].join("  ·  ");
 $("corpus").textContent = "Input rows excluded for unknown availability · " + count(report.unknown);
 
-function overlap(q) {
-  const exact = new Map(q.as_of.map(h => [h.id,h.revision]));
-  return q.filtered.filter(h => exact.get(h.id) === h.revision).length;
-}
-const groups = new Map();
+const traced = queries[0]?.observed != null;
+const stages = queries[0]?.stages ?? {};
+const readiness = "ready_hits" in stages;
+const pool = "candidate_hits" in stages;
+const series = ["retrieved"];
+if (readiness) series.push("pending");
+if (traced || !readiness) series.push("missed");
+if (pool) series.push("dropped");
+const names = {retrieved:readiness && !traced ? "Ready" : "Recovered",
+  missed:"Missed", pending:"Pending", dropped:"Dropped"};
+
+const groups = new Map(), stats = new Map();
 const targetHits = {as_of: 0, filtered: 0, observed: 0};
-let eligible = 0;
-let total = 0, invalid = 0, observed = 0, errors = 0, unknown = 0, active = null;
+let eligible = 0, active = null, pinned = null;
+const totals = {};
 for (const q of queries) {
-  total += q.latest.length;
-  invalid += q.latest.length - q.filtered.length;
-  if (!groups.has(q.snapshot)) groups.set(q.snapshot,{kept: 0, available: 0, start: BigInt(q.cutoff)});
-  const g = groups.get(q.snapshot);
-  if (BigInt(q.cutoff) < g.start) g.start = BigInt(q.cutoff);
-  g.kept += overlap(q);
+  const exact = new Map(q.as_of.map(h => [h.id,h.revision]));
+  const overlap = hits => hits.filter(h => h.status === "visible" && exact.get(h.id) === h.revision).length;
+  const filtered = overlap(q.filtered);
+  const retrieved = traced ? overlap(q.observed) : q.stages?.ready_hits ?? filtered;
+  const losses = exact.size - retrieved;
+  const summary = {
+    exact: exact.size, filtered, retrieved, losses,
+    pending: q.stages?.pending_hits ?? 0,
+    missed: q.stages?.missed_hits ?? losses,
+    dropped: q.stages?.dropped_hits ?? 0,
+    candidates: q.stages?.candidate_hits ?? 0,
+    invalidCandidates: q.stages?.candidate_invalid ?? 0,
+    observed: q.observed?.length ?? 0,
+    invalid: q.observed?.filter(h => h.status !== "visible").length ?? 0,
+    unknown: q.observed?.filter(h => h.status === "unknown").length ?? 0,
+    latest: q.latest.length, expired: q.latest.length - q.filtered.length
+  };
+  stats.set(q,summary);
+  const t = BigInt(q.cutoff);
+  if (!groups.has(q.snapshot)) groups.set(q.snapshot,{start:t});
+  const group = groups.get(q.snapshot);
+  if (t < group.start) group.start = t;
+  for (const [key,value] of Object.entries(summary)) {
+    totals[key] = (totals[key] ?? 0) + value;
+    group[key] = (group[key] ?? 0) + value;
+  }
   if (q.eligible?.length) {
     eligible++;
     for (const key of Object.keys(targetHits)) {
       if (q[key]?.some(h => h.status === "visible" && q.eligible.includes(h.id))) targetHits[key]++;
     }
   }
-  g.available += q.as_of.length;
-  for (const hit of q.observed ?? []) {
-    observed++;
-    if (hit.status === "unknown") unknown++;
-    else if (hit.status !== "visible") errors++;
-  }
 }
-$("rate").textContent = pct(invalid,total);
-$("rate").classList.toggle("alert", invalid > 0);
-$("totals").textContent = total
-  ? count(invalid) + " of " + count(total) + " hits from the latest corpus were unavailable at query time."
-  : "The latest corpus returned no hits.";
-if (queries.some(q => q.observed != null)) {
+if (traced) {
+  $("metric").textContent = "Observed recall@" + count(report.k);
+  $("rate").textContent = pct(totals.retrieved,totals.exact);
+  $("totals").textContent = totals.exact
+    ? count(totals.retrieved) + " of " + count(totals.exact) + " exact hits recovered."
+    : "No exact hits at these cutoffs.";
   $("observations").hidden = $("observed-note").hidden = false;
-  $("observations").textContent = label(observed,"observed hit") + " · " + count(errors + unknown) +
-    " invalid (" + count(unknown) + " unverifiable)";
+  $("observations").append(label(totals.observed,"observed hit") + " · " + count(totals.invalid) + " invalid");
+  if (totals.unknown) $("observations").append(" (" + count(totals.unknown) + " unverifiable)");
+  if (pool) $("observations").append(document.createElement("br"),label(totals.candidates,"candidate") +
+    " · " + count(totals.invalidCandidates) + " invalid");
+  $("observations").classList.toggle("alert",totals.invalid + totals.invalidCandidates > 0);
+  $("plot-title").textContent = "Observed recall by snapshot";
+} else if (readiness) {
+  $("metric").textContent = "Recall ceiling@" + count(report.k);
+  $("rate").textContent = pct(totals.retrieved,totals.exact);
+  $("totals").textContent = totals.exact
+    ? count(totals.retrieved) + " of " + count(totals.exact) + " exact hits were ready."
+    : "No exact hits at these cutoffs.";
+  $("plot-title").textContent = "Ready hits by snapshot";
+} else {
+  $("rate").textContent = pct(totals.expired,totals.latest);
+  $("rate").classList.toggle("alert",totals.expired > 0);
+  $("totals").textContent = totals.latest
+    ? count(totals.expired) + " of " + count(totals.latest) + " hits from the latest corpus were unavailable at query time."
+    : "The latest corpus returned no hits.";
 }
+$("stage-note").hidden = !readiness && !pool;
 if (eligible) {
   $("recovery").hidden = false;
   for (const [key,name] of [["as_of","As of query time"],["filtered","Post-filter"],["observed","Observed"]]) {
-    if (key === "observed" && $("observations").hidden) continue;
+    if (key === "observed" && !traced) continue;
     const item = element("div","","measure");
     const heading = element("div","","bar");
     heading.append(name,element("b",count(targetHits[key]) + "/" + count(eligible)));
@@ -374,45 +495,163 @@ if (eligible) {
     $("recovery").append(item);
   }
 }
-$("caption").textContent = "Share of historical top " + count(report.k) +
-  " revisions recovered by filtering the latest results. Select a snapshot.";
+$("caption").textContent = "Share of historical top " + count(report.k) + " revisions " +
+  (traced ? "recovered in the recorded run." : readiness ? "ready at query time." : "recovered by filtering the latest results.") +
+  (groups.size > 1 ? " Select a snapshot." : "");
+for (const key of series) {
+  $("legend").append(element("span",names[key] + " " + count(totals[key] ?? 0),key));
+}
 const chronological = [...groups].sort((a,b) => Number(a[1].start - b[1].start));
 for (const [name, group] of chronological) {
-  const {kept, available} = group;
-  const button = element("button","","bar-button");
+  const button = element(groups.size === 1 ? "div" : "button","","bar-button");
   group.button = button;
-  button.title = name + " · " + count(kept) + " of " + count(available) + " recovered";
+  const rate = pct(group.retrieved,group.exact);
+  button.title = [name,rate,...series.map(key => count(group[key]) + " " + names[key].toLowerCase())].join(" · ");
   button.setAttribute("aria-label",button.title);
-  button.setAttribute("aria-pressed","false");
-  const stack = element("span","",available ? "stack" : "stack empty");
-  const fill = element("span","","fill");
-  fill.style.setProperty("--fraction", available ? (100 * kept / available) + "%" : "0%");
-  fill.style.height = "var(--fraction)";
-  stack.append(fill);
-  button.append(element("b",pct(kept,available)),stack,element("span",name,"bar-name"));
-  button.onclick = () => {
-    if (active !== null) groups.get(active).button.setAttribute("aria-pressed","false");
-    active = name === active ? null : name;
-    button.setAttribute("aria-pressed",String(active !== null));
-    filter(matches[index]);
-  };
+  const stack = element("span","","stack");
+  for (const key of series) {
+    const fill = element("span","",key);
+    fill.style.setProperty("--n",group[key]);
+    stack.append(fill);
+  }
+  button.append(element("b",rate),stack,element("span",groups.size === 1 ? "Snapshot " + name : name,"bar-name"));
+  if (groups.size === 1) {
+    button.setAttribute("role","img");
+    $("chart").setAttribute("aria-label","Single snapshot");
+  } else {
+    button.setAttribute("aria-pressed","false");
+    button.onclick = () => {
+      selectSnapshot(name === active ? null : name);
+      filter(matches[index]);
+    };
+  }
   $("chart").append(button);
 }
 
-function renderHits(id, hits, targets) {
+let updateSnapshot = null;
+function selectSnapshot(name) {
+  if (active !== null) groups.get(active).button.setAttribute("aria-pressed","false");
+  active = name;
+  if (active !== null) groups.get(active).button.setAttribute("aria-pressed","true");
+  if (updateSnapshot) updateSnapshot();
+}
+
+function showPlan(plan) {
+  $("plan").hidden = false;
+  $("plan").classList.toggle("compact",plan.length <= 2);
+  const {as_of_hits: total, ceiling_hits, gain} = plan[0];
+  const baseline = ceiling_hits - gain;
+  const added = i => i === 0 ? 0 : plan[i-1].ceiling_hits - baseline;
+  const x = i => 100*i/plan.length;
+  const y = i => 36 - 36*added(i)/(total-baseline);
+  const points = plan.map((_,i) => "L" + x(i+1) + " " + y(i+1)).join("");
+  $("line").setAttribute("d","M0 36" + points);
+  $("area").setAttribute("d","M0 36" + points + "V36Z");
+  $("baseline").textContent = pct(baseline,total);
+  const slider = $("budget");
+  slider.max = plan.length;
+  slider.value = Math.min(plan.length,4);
+  if (groups.size > 1) {
+    $("backfill-title").textContent = "Recall ceiling · all snapshots";
+    const key = h => JSON.stringify([h.id,h.revision]);
+    const rank = new Map(plan.map((h,i) => [key(h), i+1]));
+    for (const group of groups.values()) group.repairs = [];
+    for (const q of queries) {
+      for (const h of q.as_of) {
+        if (h.outcome === "pending") groups.get(q.snapshot).repairs.push(rank.get(key(h)));
+      }
+    }
+    updateSnapshot = () => {
+      const note = $("snapshot-gain");
+      note.hidden = active === null;
+      if (note.hidden) return;
+      const group = groups.get(active);
+      const before = group.exact - group.pending;
+      const after = before + group.repairs.filter(r => r <= slider.valueAsNumber).length;
+      note.textContent = active + " · " + (group.exact
+        ? count(before) + " → " + count(after) + " of " + count(group.exact) + " (" + pct(after,group.exact) + ")"
+        : "No exact hits");
+    };
+  }
+  let first = 0;
+  const size = 4;
+  $("earlier").hidden = $("later").hidden = plan.length <= size;
+  function priorities(start) {
+    first = start;
+    $("earlier").disabled = first === 0;
+    $("later").disabled = first + size >= plan.length;
+    $("priorities").replaceChildren();
+    plan.slice(first,first+size).forEach((record,j) => {
+      const rank = first+j+1;
+      const row = element("button","","priority" + (rank <= slider.valueAsNumber ? " selected" : ""));
+      row.setAttribute("aria-label","Show " + label(record.gain,"pending hit") + " for " +
+        record.id + " revision " + record.revision);
+      const name = documentName(record.id);
+      name.append("\u00a0#" + record.revision);
+      row.append(element("span",count(rank),"rank"),name,
+        element("strong","+" + count(record.gain)));
+      row.onclick = () => {
+        reset();
+        pinned = record;
+        method = traced ? "observed" : "latest";
+        filter();
+        $("reset").focus({preventScroll:true});
+        $("explore").scrollIntoView({block:"start"});
+      };
+      $("priorities").append(row);
+    });
+  }
+  $("earlier").onclick = () => priorities(first-size);
+  $("later").onclick = () => priorities(first+size);
+  function update() {
+    const n = slider.valueAsNumber;
+    const fraction = pct(baseline+added(n),total);
+    $("selected").textContent = count(n) + " / " + count(plan.length);
+    $("ceiling").textContent = fraction;
+    $("gain").textContent = "+" + label(added(n),"hit");
+    if (updateSnapshot) updateSnapshot();
+    slider.setAttribute("aria-valuetext",label(n,"revision") + ", " + label(added(n),"extra hit") +
+      ", recall ceiling " + fraction);
+    $("shown").setAttribute("width",x(n));
+    for (const key of ["x1","x2"]) $("cursor").setAttribute(key,x(n));
+    priorities(Math.floor(Math.max(n-1,0)/size)*size);
+  }
+  slider.oninput = update;
+  update();
+}
+
+function documentName(id) {
+  const doc = element("span","","id");
+  const parts = id.split(".");
+  const tail = parts.pop();
+  for (const part of parts) doc.append(part + ".",document.createElement("wbr"));
+  doc.append(element("b",tail));
+  return doc;
+}
+
+function renderHits(id,hits,q) {
   const list = $(id);
   list.replaceChildren();
   if (!hits.length) list.append(element("li","No hits","none"));
+  const targets = new Set(q.relevant);
+  const observed = method === "observed";
+  const reference = id === "reference";
+  const compared = new Map();
+  if (observed) {
+    (reference ? q.observed : q.as_of).forEach(h => {
+      if (h.status === "visible") compared.set(h.id,h.revision);
+    });
+  }
   hits.forEach((hit,i) => {
     const row = element("li","");
+    const exact = compared.get(hit.id) === hit.revision;
+    let status = hit.status;
+    if (reference && observed) status = hit.outcome ?? (exact ? "retrieved" : "missed");
+    if (reference && !traced && readiness) status = hit.outcome;
     if (hit.status !== "visible") row.className = hit.status === "unknown" ? "unknown" : "invalid";
+    else row.className = status;
     const line = element("div","","hit");
-    const split = hit.id.lastIndexOf(".") + 1;
-    const doc = element("span","","id");
-    for (const part of hit.id.slice(0,split).split(".").slice(0,-1)) {
-      doc.append(part + ".",document.createElement("wbr"));
-    }
-    doc.append(element("b",hit.id.slice(split)));
+    const doc = documentName(hit.id);
     const score = element("span",hit.score == null ? "—" : hit.score.toFixed(4),"score");
     score.title = hit.score == null ? "No score" : String(hit.score);
     line.append(element("span",String(i+1).padStart(2,"0"),"rank"),doc,score);
@@ -420,22 +659,39 @@ function renderHits(id, hits, targets) {
     const revision = Object.hasOwn(report.versions, hit.revision)
       ? report.versions[hit.revision] : "#" + hit.revision;
     const version = element("span",revision + " · " + when(hit.available_at));
-    version.title = "Revision " + hit.revision + " · available at " + (hit.available_at ?? "—");
-    meta.append(element("span",hit.status,"status"),version);
+    version.title = "Revision " + hit.revision + " · released at " + (hit.available_at ?? "—");
+    meta.append(element("span",status,"status"),version);
+    if (observed && !reference && status === "visible" && !exact) meta.append("Outside top k");
+    if (observed && hit.candidate_rank != null) meta.append("Candidate #" + count(hit.candidate_rank));
+    if ((observed || !traced) && hit.ready_at !== undefined && hit.ready_at !== hit.available_at) {
+      const ready = element("span",hit.ready_at === null ? "No ready time" : "Ready at " + when(hit.ready_at,true));
+      if (hit.ready_at !== null) ready.title = "Ready at tick " + hit.ready_at;
+      meta.append(ready);
+    }
     if (targets.has(hit.id)) meta.append(element("span","Target","target"));
     row.append(line,meta);
     list.append(row);
   });
 }
 
-// Lead with a query where an unavailable revision matched a supplied target ID.
 function priority(q) {
-  const losses = q.latest.length - q.filtered.length;
+  if (traced || readiness) return stats.get(q).losses;
   const wrongTarget = q.latest.some(h => h.status !== "visible" && q.relevant.includes(h.id));
-  return (wrongTarget ? report.k + 1 : 0) + losses;
+  return (wrongTarget ? report.k + 1 : 0) + stats.get(q).expired;
 }
-const ordered = [...queries].sort((a,b) => priority(b)-priority(a));
-let matches, index, method = "latest";
+const ordered = [...queries].sort((a,b) => priority(b)-priority(a) || stats.get(b).invalid-stats.get(a).invalid);
+let matches, index, method = traced ? "observed" : "latest";
+const facet = $("facet");
+for (const [key,name] of [["losses","Any missing hit"],["pending","Pending embeddings"],
+    ["missed",pool ? (readiness ? "Missed by search" : "Absent from candidates") : "Missed hits"],["dropped","Dropped candidates"],
+    ["invalid","Invalid results"],["invalidCandidates","Invalid candidates"]]) {
+  if (key === "losses" && series.filter(k => k !== "retrieved" && totals[k]).length < 2) continue;
+  if (totals[key] && (traced || key === "pending")) {
+    facet.add(new Option(name,key));
+  }
+}
+facet.hidden = facet.options.length === 1;
+$("observed").hidden = !traced;
 function render() {
   const q = matches[index];
   $("jump").disabled = !q;
@@ -445,32 +701,46 @@ function render() {
   $("empty").hidden = !!q;
   $("detail").hidden = !q;
   if (!q) return;
-  $("observed").hidden = q.observed == null;
-  if (method === "observed" && q.observed == null) method = "latest";
   for (const tab of ["latest","filtered","observed"]) $(tab).setAttribute("aria-pressed",String(tab === method));
   $("text").textContent = q.text || q.id;
-  const losses = q.latest.length - q.filtered.length;
+  const s = stats.get(q);
   const snapshot = report.unix_seconds ? q.snapshot + " · " + when(q.cutoff) : q.snapshot;
-  $("context").replaceChildren(element("b",snapshot),element("span","·"),label(q.visible,"visible document"),
-    element("span","·"),element("strong",count(losses) + " of " + count(q.latest.length) +
-      " latest hits invalid", losses ? "alert" : ""),element("span","·"),count(q.filtered.length) + " kept after filtering");
-  if (overlap(q) < q.filtered.length) $("context").append(", " + count(overlap(q)) + " in the as-of top k");
+  const context = $("context");
+  context.replaceChildren(element("b",snapshot)," · ",label(q.visible,"visible document"));
+  if (method === "observed") {
+    context.append(" · ",element("strong",count(s.retrieved) + " of " + count(s.exact) + " recovered",
+      s.losses ? "alert" : ""));
+    for (const key of series.slice(1)) if (s[key]) context.append(" · " + count(s[key]) + " " + key);
+    if (s.invalid) context.append(" · " + label(s.invalid,"invalid result"));
+    if (s.invalidCandidates) context.append(" · " + label(s.invalidCandidates,"invalid candidate"));
+  } else {
+    context.append(" · ",element("strong",count(s.expired) + " of " + count(s.latest) +
+      " latest hits invalid", s.expired ? "alert" : "")," · ",count(q.filtered.length) + " kept after filtering");
+    if (s.filtered < q.filtered.length) context.append(", " + count(s.filtered) + " in the as-of top k");
+  }
   $("query-id").textContent = q.id + " · cutoff " + q.cutoff;
   $("targets").textContent = q.relevant.length
     ? q.relevant.map(id => id + (q.eligible?.includes(id) ? " (visible)" : " (unavailable)")).join(" · ")
     : "No targets supplied";
   $("detail").style.setProperty("--lines", 1 + Math.max(1,q[method].length,q.as_of.length));
-  const targets = new Set(q.relevant);
   $("compared-count").textContent = label(q[method].length,"hit");
   $("reference-count").textContent = label(q.as_of.length,"hit");
-  renderHits("compared",q[method],targets);
-  renderHits("reference",q.as_of,targets);
+  renderHits("compared",q[method],q);
+  renderHits("reference",q.as_of,q);
 }
 function filter(previous) {
   const term = $("search").value.toLowerCase().trim();
-  $("reset").hidden = !term && active === null;
+  const scope = [];
+  if (active !== null) scope.push("Snapshot " + active);
+  if (pinned) scope.push("Pending embedding for " + pinned.id + " #" + pinned.revision);
+  $("scope").hidden = !scope.length;
+  $("scope").textContent = scope.join(" · ");
+  $("reset").hidden = !term && !scope.length && !facet.value;
   matches = ordered.filter(q => {
     if (active !== null && q.snapshot !== active) return false;
+    if (facet.value && !stats.get(q)[facet.value]) return false;
+    if (pinned && !q.as_of.some(h => h.outcome === "pending" &&
+      h.id === pinned.id && h.revision === pinned.revision)) return false;
     if (!term) return true;
     const contains = text => text.toLowerCase().includes(term);
     return contains(q.id) || contains(q.text) || q.relevant.some(contains) ||
@@ -487,11 +757,19 @@ function filter(previous) {
   if (index < 0) index = 0;
   render();
 }
-$("reset").onclick = () => {
-  if (active !== null) groups.get(active).button.setAttribute("aria-pressed","false");
-  active = null;
+function reset() {
+  selectSnapshot(null);
+  pinned = null;
+  facet.value = "";
   $("search").value = "";
+}
+$("reset").onclick = () => {
+  reset();
+  filter();
   $("search").focus();
+};
+facet.onchange = () => {
+  if (traced) method = "observed";
   filter();
 };
 $("search").oninput = () => filter();
@@ -506,6 +784,7 @@ if (!queries.length) {
   $("empty").textContent = "No queries in this report.";
   $("search").disabled = true;
 }
+if (report.backfill?.length) showPlan(report.backfill);
 filter();
 </script>
 </body>

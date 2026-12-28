@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import hashlib
 import io
 import json
 import math
@@ -15,8 +14,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from importlib.util import resolve_name
 from pathlib import Path, PurePosixPath
-from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
+
+from examples.minilm import DocumentText as DocumentText
+from examples.minilm import cached_file
 
 
 @dataclass(frozen=True)
@@ -26,14 +27,6 @@ class Source:
     sha256: str
     uploaded: str
     available_at: int
-
-
-@dataclass(frozen=True)
-class DocumentText:
-    id: str
-    revision: int
-    available_at: int
-    text: str | None
 
 
 def sources() -> list[Source]:
@@ -68,20 +61,7 @@ def _check_pypi(src: Source) -> None:
 
 def _archive(src: Source, cache: Path) -> bytes:
     path = cache / src.url.rsplit("/", 1)[1]
-    cached = path.exists()
-    if cached:
-        data = path.read_bytes()
-    else:
-        with urlopen(src.url, timeout=90) as f:
-            data = f.read()
-    if hashlib.sha256(data).hexdigest() != src.sha256:
-        raise ValueError(f"SHA-256 mismatch for {path.name}")
-    if not cached:
-        cache.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(dir=cache, delete=False) as tmp:
-            tmp.write(data)
-        Path(tmp.name).replace(path)
-    return data
+    return cached_file(path, src.url, src.sha256).read_bytes()
 
 
 def _snapshot(data: bytes) -> dict[str, str]:

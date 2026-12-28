@@ -1,123 +1,99 @@
-# Audit a Faiss retrieval run
+# Audit a Faiss run
 
-A flat vector index can rank its entire collection exhaustively and still
-return documents from the future. Test this by changing only the collection
-available to [Faiss](https://github.com/facebookresearch/faiss).
+We asked 30 questions at each of seven scikit-learn releases. A hit counts
+when its ID **and revision** match a member of the exact top five for that
+query. An eligible target is an API the question names that existed then.
 
-Start with [the scikit-learn replay](README.md) and its generated
-`sklearn-run` directory. From the repository root, run the following with
-`uv` installed. Faiss runs in an isolated environment. The two output
-files must be new.
+| Collection searched by Faiss | Invalid hits | Exact hits recovered | Eligible target found |
+| --- | ---: | ---: | ---: |
+| Latest release for every question | 458 | 581 / 1,050 | 101 / 157 |
+| Rebuild at each cutoff | 0 | 1,050 / 1,050 | 146 / 157 |
+| Delay the final embedding batch | 0 | 1,015 / 1,050 | 142 / 157 |
 
-```sh
-data=sklearn-run
-for mode in final historical; do
-  uv run --isolated --no-project --python 3.12 --with faiss-cpu==1.16.1 --with numpy==2.5.5 \
-    python -m examples.sklearn_history.faiss_run "$data" --mode "$mode" \
-    --out "$data/$mode.jsonl"
-done
-```
-
-[The adapter](faiss_run.py) uses the same normalized vectors for both runs.
-It maps every returned integer label back to the exact document ID and
-revision inserted into that index. The trace contains one JSON object per
-query, including an empty `hits` list if no documents are live.
-
-First audit the final snapshot. Expect **exit 1** because some hits refer
-to unavailable versions.
-
-```sh
-revision-replay "$data/documents.jsonl" "$data/queries.jsonl" \
-  --run "$data/final.jsonl" --min-recall 1
-```
-
-Then audit the historical run. The adapter groups queries by cutoff, picks
-the highest released revision of each ID, drops deletions and builds one
-`IndexFlatIP` per group. This rebuild is practical for seven distinct cutoffs.
-Expect **exit 0** for this run.
-
-```sh
-revision-replay "$data/documents.jsonl" "$data/queries.jsonl" \
-  --run "$data/historical.jsonl" --min-recall 1
-```
-
-## Results on the 210-query panel
-
-| Faiss collection | Invalid hits | Exact historical top-five overlap | Eligible target found | Exit |
-| --- | ---: | ---: | ---: | ---: |
-| Final snapshot | 458 / 1,050 | 581 / 1,050 | 101 / 157 | 1 |
-| Rebuilt at each cutoff | 0 / 1,050 | 1,050 / 1,050 | 146 / 157 | 0 |
-
-All 458 invalid versions were from the future. For example,
-`freeze-model@1.1.3` returned the 1.6.1 version of
-`sklearn.pipeline.Pipeline` in first place with the final index.
-The historical run ranked the same symbol first with its 1.1.3 revision.
-A check on document IDs alone would miss this discrepancy.
-
-The recall threshold checks the fraction of exact historical hits recovered
-across all queries. It compares sets of ID and revision pairs within each
-query, ignoring rank. Finding a designated target is a separate measure
-limited to queries whose target exists at that cutoff.
-
-These counts were measured on Linux x86-64 with Python 3.12.16 and the
-pinned packages above. Faiss uses binary32 vectors and can accumulate
-scores differently from the Rust reference, which widens both operands to
-binary64 before multiplying. Near ties can change rank or membership at
-the top-five boundary. Faiss can also select different IDs on exact ties.
-A recall shortfall with zero invalid hits warrants checking the scores and
-tie policy before attributing it to the snapshot.
+All 458 invalid hits came from the future. For example, the first run
+answered `freeze-model@1.1.3` with the 1.6.1 revision of
+`sklearn.pipeline.Pipeline`. The second returned the same ID at 1.1.3.
 
 ## A delayed embedding batch
 
-The final snapshot has another failure mode. Suppose deletion and revision
-metadata are up to date, but the newest batch of embeddings has yet to
-arrive. A stale version should already be hidden. Its replacement cannot
-be retrieved until the embedding job finishes.
+For 1.7.2, we applied edits and deletions immediately but withheld 52
+new or changed vectors. The [recorded trace](delayed.jsonl) filled
+every list with valid versions. It recovered 115 of 150 exact hits on
+that release, down from 150. Nineteen questions lost at least one hit.
 
-We simulated this failure by withholding live vectors first released in
-1.7.2 **after** resolving the highest released revision of each ID.
-Faiss could still fill every top-five list with valid evidence.
-This is a controlled intervention on the scikit-learn panel.
-
-| Panel | Valid hits | Exact top-five hits recovered | Recall |
-| --- | ---: | ---: | ---: |
-| First six releases | 900 / 900 | 900 / 900 | 100.0% |
-| 1.7.2 | 150 / 150 | 115 / 150 | 76.7% |
-| Overall | 1,050 / 1,050 | 1,015 / 1,050 | 96.7% |
-
-For `rolling-validation@1.7.2`, the developer asks how to expand a
-training window and test on later observations. The reference ranks
-`TimeSeriesSplit` first. The delayed index puts `LeavePOut` first and
-omits `TimeSeriesSplit` entirely. Across the last release, the number of
-questions that find a designated target falls from 25 to 21.
-
-[Inspect the trace](delayed.jsonl) or [read the seven time summaries](periods.jsonl).
-To reproduce, use the same `sklearn-run` directory as above.
+Look up `rolling-validation` in the report. The expected first hit,
+`TimeSeriesSplit`, was waiting for its vector. Faiss returned `LeavePOut`
+first. Across the release the number of questions finding their target
+fell from 25 to 21.
 
 ```sh
-data=sklearn-run
-uv run --isolated --no-project --python 3.12 --with faiss-cpu==1.16.1 --with numpy==2.5.5 \
-  python -m examples.sklearn_history.faiss_run "$data" --mode delayed \
-  --out "$data/delayed.jsonl"
-revision-archive build "$data/documents.jsonl" "$data/docs.ri" --dimension 384
-revision-replay "$data/docs.ri" "$data/queries.jsonl" --archive --verify -k 5 \
-  --run "$data/delayed.jsonl" --min-recall 0.95
+python -m examples.sklearn_history.report --release 1.7.2 > study.html
 ```
 
-The overall gate passes with exit 0. Add a gate at the same threshold
-for each cutoff and the command exits 1. It still writes the diagnostic
-file. The threshold is illustrative.
+## What to fix first
+
+We built an eight-list [Faiss IVF index](https://github.com/facebookresearch/faiss/wiki/FAQ#analyzing-accuracy-issues-with-indexivfpq)
+over the 416 ready vectors. Probing more lists fixed the search misses.
+All 35 pending hits remained out of reach.
+
+| Lists probed | Pending | Search misses | Recovered out of 150 |
+| ---: | ---: | ---: | ---: |
+| 1 | 35 | 31 | 84 |
+| 2 | 35 | 12 | 103 |
+| 4 | 35 | 1 | 114 |
+| 8 | 35 | 0 | 115 |
+
+Next we ranked the delayed vectors by [recoverable hits](../../docs/diagnosis.md).
+We rebuilt `IndexFlatIP` after each addition. All 22 useful additions
+matched the predicted counts. The other 30 vectors never appeared in
+these questions' exact top five.
+
+| Vectors restored | Same 30 questions | Leave one out | Random selection, expected |
+| ---: | ---: | ---: | ---: |
+| 0 | 115 | 115 | 115.00 |
+| 5 | 130 | 119 | 118.37 |
+| 10 | 138 | 133 | 121.73 |
+| 15 | 143 | 134 | 125.10 |
+
+Each column counts hits out of 150. For **leave one out**, we built a
+new plan from 29 questions, scored only the unseen question and repeated
+for all 30. Uniform selection without replacement gives
+`115 + 35 × budget / 52` expected hits. The 95% threshold takes 15
+repairs on the original panel. That budget reaches 89.3% on held-out
+questions. The ranking is specific to the workload.
+
+## Reproduce
+
+Build `sklearn-run` with the [CPU setup](README.md#reproduce-the-experiment).
+Use fresh output paths. The first script prints both tables and writes the
+inputs for a single-release audit.
 
 ```sh
-revision-replay "$data/docs.ri" "$data/queries.jsonl" --archive -k 5 \
-  --run "$data/delayed.jsonl" --min-recall 0.95 \
-  --by-time "$data/periods.jsonl" --min-bucket-recall 0.95
+python -m pip install faiss-cpu==1.16.1
+d=sklearn-run
+python -m examples.sklearn_history.backfill "$d" "$d/repair"
+revision-replay "$d/documents.jsonl" "$d/repair/queries.jsonl" \
+  --readiness "$d/repair/ready.jsonl" --run "$d/repair/run.jsonl" \
+  --backfill "$d/plan.jsonl"
 ```
 
-The archive fingerprint on the published CPU run was
-`7f6cf627ecfca193e06e6b434f0215c5cf8b5ce0589dfe12a93b9c54f1a7056e`.
-Re-encoding the input on different hardware can change individual vector
-bits. The offline regression test checks that each delayed ranking starts
-with the surviving hits of the original reference ranking. The full
-experiment reruns the external index, including the extra hits that fill
-the remaining slots.
+For all seven snapshots, record one trace per collection. Expect exit 1
+for `final` and exit 0 for `historical`. The `delayed` trace clears 95%
+overall but fails the [per-release gate](../../docs/retrieval.md#diagnose-a-single-bad-release).
+
+```sh
+for mode in historical delayed final; do
+  python -m examples.sklearn_history.faiss_run "$d" --mode "$mode" \
+    --out "$d/$mode.jsonl"
+done
+revision-replay "$d/documents.jsonl" "$d/queries.jsonl" \
+  --run "$d/historical.jsonl" --min-recall 1
+revision-replay "$d/documents.jsonl" "$d/queries.jsonl" \
+  --run "$d/delayed.jsonl" --min-recall 0.95 \
+  --by-time "$d/periods.jsonl" --min-bucket-recall 0.95
+```
+
+Compare [the seven summaries](periods.jsonl). Faiss can accumulate
+binary32 scores differently from the binary64 reference or choose
+different IDs at tied scores. Check those boundaries before drawing
+conclusions about a retriever.
