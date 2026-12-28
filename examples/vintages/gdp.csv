@@ -1,8 +1,0 @@
-quarter,revision,event_time,published_at,change_bp,source
-2025Q1,1,2025-03-31T23:59:59Z,2025-04-30T12:30:00Z,-30,https://www.bea.gov/sites/default/files/2025-04/gdp1q25-adv.pdf
-2025Q1,2,2025-03-31T23:59:59Z,2025-05-29T12:30:00Z,-20,https://www.bea.gov/sites/default/files/2025-05/gdp1q25-2nd.pdf
-2025Q1,3,2025-03-31T23:59:59Z,2025-06-26T12:30:00Z,-50,https://www.bea.gov/sites/default/files/2025-06/gdp1q25-3rd.pdf
-2025Q2,1,2025-06-30T23:59:59Z,2025-07-30T12:30:00Z,300,https://www.bea.gov/sites/default/files/2025-07/gdp2q25-adv.pdf
-2025Q2,2,2025-06-30T23:59:59Z,2025-08-28T12:30:00Z,330,https://www.bea.gov/sites/default/files/2025-08/gdp2q25-2nd.pdf
-2025Q1,4,2025-03-31T23:59:59Z,2025-09-25T12:30:00Z,-60,https://www.bea.gov/sites/default/files/2025-09/gdp2q25-3rd.pdf
-2025Q2,3,2025-06-30T23:59:59Z,2025-09-25T12:30:00Z,380,https://www.bea.gov/sites/default/files/2025-09/gdp2q25-3rd.pdf
