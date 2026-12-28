@@ -14,12 +14,11 @@ from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ._jsonl import _object, _rows
+from ._cli import INPUT_ERRORS, _object, _rows, read_documents, read_queries
 from ._stages import _Plan
 from .buckets import summarize_by_time
 from .disk import DiskIndex
 from .replay import (
-    Query,
     Readiness,
     Reference,
     Result,
@@ -30,7 +29,7 @@ from .replay import (
     summarize,
     summarize_results,
 )
-from .retrieval import Document, VectorIndex
+from .retrieval import VectorIndex
 
 
 class _Trace(Mapping[str, list[Reference]]):
@@ -218,135 +217,117 @@ def main() -> int:
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
     try:
-        stream_path = args.jsonl or args.by_time or args.backfill
-        failed_bucket = False
-        paths = [p for p in (args.html, args.out, stream_path) if p]
-        if len(set(paths)) != len(paths):
-            raise ValueError("output paths must differ")
-        for path in paths:
-            if path.is_symlink() or path.exists() or not path.parent.is_dir():
-                raise ValueError(f"expected a new file in an existing directory: {path}")
-        with ExitStack() as resources:
-            it: Iterator[Query]
-            if args.parquet:
-                from .parquet import queries as parquet_queries
-
-                it = parquet_queries(args.queries)
-            else:
-                it = (Query(**row) for row in _rows(args.queries))
-            first = next(it, None)
-            if first is None:
-                raise ValueError("empty query file")
-            queries = chain([first], it)
-            index: DiskIndex | VectorIndex
-            if args.archive:
-                index = resources.enter_context(DiskIndex(args.documents))
-                if args.verify:
-                    index.verify()
-            else:
-                rows: Iterator[Document]
-                if args.parquet:
-                    from .parquet import documents
-
-                    rows = documents(args.documents)
-                else:
-                    rows = (Document(**row) for row in _rows(args.documents))
-                index = VectorIndex(rows, dimension=len(list(first.vector)))
-
-            def load_trace(path: Path | None) -> _Trace | None:
-                if path is None:
-                    return None
-                db = resources.enter_context(closing(sqlite3.connect("")))
-                return _Trace(db, path)
-
-            trace = load_trace(args.run)
-            candidates = load_trace(args.candidates)
-            readiness = (
-                (Readiness(**row) for row in _rows(args.readiness))
-                if args.readiness
-                else None
-            )
-            labels = _object(args.versions.read_text("utf-8")) if args.versions else None
-            _labels(args.title, labels)
-            staged = {}
-            for path in paths:
-                tmp = resources.enter_context(
-                    TemporaryDirectory(dir=path.parent, prefix=".revision-report-")
-                )
-                staged[path] = Path(tmp) / "report"
-
-            if args.html or args.out:
-                report = replay(
-                    index,
-                    queries,
-                    k=args.k,
-                    title=args.title,
-                    observed=trace,
-                    readiness=readiness,
-                    candidates=candidates,
-                    versions=labels,
-                    unix_seconds=args.unix_seconds,
-                    batch_size=args.batch_size,
-                )
-                totals = summarize(report)
-                if args.html:
-                    staged[args.html].write_text(render_html(report), encoding="utf-8")
-                if args.out:
-                    raw = json.dumps(report, allow_nan=False, separators=(",", ":"))
-                    staged[args.out].write_text(raw + "\n", encoding="utf-8")
-            else:
-                results = iter_replay(
-                    index,
-                    queries,
-                    k=args.k,
-                    observed=trace,
-                    batch_size=args.batch_size,
-                    readiness=readiness,
-                    candidates=candidates,
-                )
-                if args.backfill:
-                    totals = _save_plan(staged[args.backfill], results)
-                elif args.by_time:
-                    totals, failed_bucket = _save_buckets(
-                        staged[args.by_time],
-                        results,
-                        args.bucket_ticks or 1,
-                        args.min_bucket_recall,
-                    )
-                else:
-                    if args.jsonl:
-                        results = _save_rows(staged[args.jsonl], results)
-                    totals = summarize_results(results)
-            required = totals["as_of_hits"]
-            if args.min_recall is not None and not required:
-                raise ValueError("recall undefined with no expected hits")
-            if args.min_searchable_recall is not None and not totals["searchable_hits"]:
-                raise ValueError("searchable recall undefined with no searchable hits")
-            _publish(staged)
-        print(json.dumps(totals, sort_keys=True))
-        if failed_bucket or totals.get("observed_invalid"):
-            return 1
-        if args.min_recall is not None and _below(
-            totals["observed_overlap"], required, args.min_recall
-        ):
-            return 1
-        if args.min_searchable_recall is not None and _below(
-            totals["searchable_overlap"],
-            totals["searchable_hits"],
-            args.min_searchable_recall,
-        ):
-            return 1
-        return 0
-    except (
-        ImportError,
-        OSError,
-        ValueError,
-        TypeError,
-        OverflowError,
-        RecursionError,
-        sqlite3.Error,
-    ) as e:
+        return _run(args)
+    except INPUT_ERRORS as e:
         parser.error(str(e))
+
+
+def _run(args: argparse.Namespace) -> int:
+    stream_path = args.jsonl or args.by_time or args.backfill
+    failed_bucket = False
+    paths = [p for p in (args.html, args.out, stream_path) if p]
+    if len(set(paths)) != len(paths):
+        raise ValueError("output paths must differ")
+    for path in paths:
+        if path.is_symlink() or path.exists() or not path.parent.is_dir():
+            raise ValueError(f"expected a new file in an existing directory: {path}")
+    with ExitStack() as resources:
+        it = read_queries(args.queries, parquet=args.parquet)
+        first = next(it, None)
+        if first is None:
+            raise ValueError("empty query file")
+        queries = chain([first], it)
+        index: DiskIndex | VectorIndex
+        if args.archive:
+            index = resources.enter_context(DiskIndex(args.documents))
+            if args.verify:
+                index.verify()
+        else:
+            rows = read_documents(args.documents, parquet=args.parquet)
+            index = VectorIndex(rows, dimension=len(list(first.vector)))
+
+        def load_trace(path: Path | None) -> _Trace | None:
+            if path is None:
+                return None
+            db = resources.enter_context(closing(sqlite3.connect("")))
+            return _Trace(db, path)
+
+        trace = load_trace(args.run)
+        candidates = load_trace(args.candidates)
+        readiness = (
+            (Readiness(**row) for row in _rows(args.readiness)) if args.readiness else None
+        )
+        labels = _object(args.versions.read_text("utf-8")) if args.versions else None
+        _labels(args.title, labels)
+        staged = {}
+        for path in paths:
+            tmp = resources.enter_context(
+                TemporaryDirectory(dir=path.parent, prefix=".revision-report-")
+            )
+            staged[path] = Path(tmp) / "report"
+
+        if args.html or args.out:
+            report = replay(
+                index,
+                queries,
+                k=args.k,
+                title=args.title,
+                observed=trace,
+                readiness=readiness,
+                candidates=candidates,
+                versions=labels,
+                unix_seconds=args.unix_seconds,
+                batch_size=args.batch_size,
+            )
+            totals = summarize(report)
+            if args.html:
+                staged[args.html].write_text(render_html(report), encoding="utf-8")
+            if args.out:
+                raw = json.dumps(report, allow_nan=False, separators=(",", ":"))
+                staged[args.out].write_text(raw + "\n", encoding="utf-8")
+        else:
+            results = iter_replay(
+                index,
+                queries,
+                k=args.k,
+                observed=trace,
+                batch_size=args.batch_size,
+                readiness=readiness,
+                candidates=candidates,
+            )
+            if args.backfill:
+                totals = _save_plan(staged[args.backfill], results)
+            elif args.by_time:
+                totals, failed_bucket = _save_buckets(
+                    staged[args.by_time],
+                    results,
+                    args.bucket_ticks or 1,
+                    args.min_bucket_recall,
+                )
+            else:
+                if args.jsonl:
+                    results = _save_rows(staged[args.jsonl], results)
+                totals = summarize_results(results)
+        required = totals["as_of_hits"]
+        if args.min_recall is not None and not required:
+            raise ValueError("recall undefined with no expected hits")
+        if args.min_searchable_recall is not None and not totals["searchable_hits"]:
+            raise ValueError("searchable recall undefined with no searchable hits")
+        _publish(staged)
+    print(json.dumps(totals, sort_keys=True))
+    if failed_bucket or totals.get("observed_invalid"):
+        return 1
+    if args.min_recall is not None and _below(
+        totals["observed_overlap"], required, args.min_recall
+    ):
+        return 1
+    if args.min_searchable_recall is not None and _below(
+        totals["searchable_overlap"],
+        totals["searchable_hits"],
+        args.min_searchable_recall,
+    ):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

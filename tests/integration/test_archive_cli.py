@@ -90,6 +90,18 @@ def test_archive_replay_identical_to_original(tmp_path: Path) -> None:
     )["queries"]
 
 
+def test_both_commands_report_duplicate_keys_with_source_line(tmp_path: Path) -> None:
+    invalid, target = tmp_path / "docs.jsonl", tmp_path / "output"
+    invalid.write_text(DOCS.read_text().splitlines()[0] + '\n{"id":"a","id":"b"}\n')
+    for result in (
+        _run("archive", "build", invalid, target, "--dimension", "2"),
+        _run("replay", invalid, QS, "--jsonl", target),
+    ):
+        assert result.returncode == 2
+        assert f"{invalid}:2: duplicate JSON key" in result.stderr
+        assert not target.exists()
+
+
 def test_invalid_input_never_publishes_file(tmp_path: Path) -> None:
     target = tmp_path / "target"
     broken = tmp_path / "broken"

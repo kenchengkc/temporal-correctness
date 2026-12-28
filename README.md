@@ -7,9 +7,9 @@
 
 Revision Index replays a recorded search against two exact rankings.
 **Published** ranks the document versions current at query time.
-**Searchable** ranks only those whose embeddings were ready. The Rust
-engine computes both in one pass. Use the Python API or CLI to trace
-missing hits to indexing, candidate search or final selection.
+**Searchable** ranks only those whose embeddings were ready. The [Rust index](src/retrieval.rs)
+computes both in one pass. Use the [Python audit](python/revision_index/replay.py)
+or CLI to trace missing hits to indexing, candidate search or final selection.
 
 [Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html) · [Audit a run](docs/retrieval.md) · [Contribute](CONTRIBUTING.md)
 
@@ -48,8 +48,11 @@ revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
 ```
 
 Open `diagnosis.html`. The retriever recovered three of six published hits.
-One embedding was still pending. Search missed another. A third made
-the candidate list but fell out of the final results.
+Search missed one ready vector, and final selection dropped another. The
+embedding for revision 2 of `guide` arrived one tick after the last query.
+
+Replace `--html diagnosis.html` with `--backfill plan.jsonl` to see which
+miss a backfill could fix. Only `guide` appears in the plan.
 [How the diagnosis works](docs/diagnosis.md).
 
 ## Search in Python
