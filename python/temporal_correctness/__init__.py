@@ -66,7 +66,13 @@ class Result:
     unknown_availability: frozenset[tuple[str, int]]
 
 
-def _validated(rows: Iterable[Revision], cutoff: Timestamp) -> Iterator[Revision]:
+def validated_history(
+    rows: Iterable[Revision], entity: str, cutoff: Timestamp
+) -> Iterator[Revision]:
+    """Validate a query and yield the entire history, including other entities."""
+    _check_id("entity", entity)
+    if not isinstance(cutoff, Timestamp):
+        raise TypeError("cutoff must be a Timestamp")
     event_times: dict[tuple[str, str], Timestamp] = {}
     revisions: dict[tuple[str, str, int], Revision] = {}
     for row in rows:
@@ -85,12 +91,9 @@ def _validated(rows: Iterable[Revision], cutoff: Timestamp) -> Iterator[Revision
 
 def historical_join(rows: Iterable[Revision], entity: str, cutoff: Timestamp) -> Result:
     """Return the latest live event and IDs of revisions with unknown availability."""
-    _check_id("entity", entity)
-    if not isinstance(cutoff, Timestamp):
-        raise TypeError("cutoff must be a Timestamp")
     visible: dict[str, Revision] = {}
     unknown: set[tuple[str, int]] = set()
-    for row in _validated(rows, cutoff):
+    for row in validated_history(rows, entity, cutoff):
         if row.entity != entity:
             continue
         if row.available_at is None:

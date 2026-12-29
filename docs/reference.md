@@ -65,3 +65,40 @@ For valid histories, edits to rows that remain unavailable or belong to
 another entity must preserve the match. So must shuffling the input.
 [Tests](../tests/reference/test_reference.py) compare event ID, revision
 and value even when values repeat.
+
+## Check Polars grouping keys
+
+From the repository root, run the following in the Python environment
+containing the Polars build you want to check. No Rust extension from
+this repository is needed.
+
+```sh
+python -m checks.verify_polars
+```
+
+The [adapter](../checks/polars_asof.py) keeps **both entities** in the
+published snapshot. It resolves revisions, deletions and time ties, then
+asks Polars for a backward `join_asof` grouped by entity. It gathers the
+payload by source position. The reference independently selects the winner.
+Use signed 64-bit time ticks and unsigned 64-bit revision numbers.
+
+For compatible keys, the check compares both entities at all three cutoffs
+with strings and with each of the two matching Enum orders. For incompatible
+keys it requests `[ABC, XYZ]` on the left and `[XYZ, ABC]` on the right at
+16:05. Code zero means ABC on the left and XYZ on the right. A join that
+compares just those codes swaps the two values.
+
+| Local Polars build | Execution | Compatible results matching Python | Reversed Enums |
+| --- | --- | ---: | --- |
+| 2.2.0 wheel | In memory | 18/18 | Both entities swapped |
+| 2.2.0 wheel | Streaming | 18/18 | Both entities swapped |
+| [Fork b5f2a9e](https://github.com/kenchengkc/polars/commit/b5f2a9e984c88cf0e9b9bc3deb50944912e45336) | In memory | 18/18 | 2/2 rejected |
+| Fork b5f2a9e | Streaming | 18/18 | 2/2 rejected |
+
+The command checks the fork's specific `SchemaError` for incompatible
+categories. It exits nonzero on a returned match or a different failure.
+These runs used Python 3.11 on macOS with 32-bit row indexes. The fork
+also reports version 2.2.0, so check the import path and native build.
+See [Polars issue 31829](https://github.com/pola-rs/polars/issues/31829)
+for the original report by bj-data-eng. This check exercises Polars
+directly. The package's [FrameIndex](audit.md) requires string entity IDs.
