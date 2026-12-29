@@ -119,6 +119,16 @@ class History(_Index):
         _tick(known_at)
         return self._native.lookup(entity, event_cutoff, known_at)
 
+    def nearest(
+        self, entity: str, target: int, *, event_cutoff: int, known_at: int
+    ) -> int | None:
+        """Closest eligible event to target. Prefer later times, then greater IDs."""
+        _entity(entity)
+        _tick(target)
+        _tick(event_cutoff)
+        _tick(known_at)
+        return self._native.nearest(entity, target, event_cutoff, known_at)
+
     def lookup_many(
         self,
         entities: Sequence[str],

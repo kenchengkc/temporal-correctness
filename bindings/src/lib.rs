@@ -79,6 +79,19 @@ impl Native {
         self.get(entity, event, known)
     }
 
+    fn nearest(
+        &self,
+        entity: &str,
+        target: i64,
+        event: i64,
+        known: i64,
+    ) -> PyResult<Option<usize>> {
+        match &self.0 {
+            Index::Dual(h) => Ok(h.nearest(entity, target, event, known)),
+            Index::Single(_) => Err(PyValueError::new_err("nearest requires two clocks")),
+        }
+    }
+
     fn lookup_many(
         &self,
         py: Python<'_>,

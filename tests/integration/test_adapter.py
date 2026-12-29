@@ -174,3 +174,15 @@ def test_source_buffers_cannot_rewrite_the_past() -> None:
         2,
         20,
     )
+
+
+def test_nearest_validates_ticks_and_identity() -> None:
+    h = History([BASE, BASE], unit="ns")
+    assert h.nearest("A", 0, event_cutoff=1, known_at=2) == 0
+    assert h.nearest("A", 0, event_cutoff=1, known_at=1) is None
+    with pytest.raises(ValueError, match="empty"):
+        h.nearest("", 0, event_cutoff=1, known_at=2)
+    with pytest.raises(TypeError, match="integer"):
+        h.nearest("A", True, event_cutoff=1, known_at=2)
+    with pytest.raises(OverflowError):
+        h.nearest("A", -(2**63) - 1, event_cutoff=1, known_at=2)
