@@ -29,6 +29,7 @@ run `maturin develop --locked` to refresh just the extension.
 | Backfill plans | [Stage checks](python/revision_index/_stages.py) | `python -m pytest -q tests/integration/test_diagnosis.py` |
 | Replay and reports | [Replay](python/revision_index/replay.py) · [Viewer](python/revision_index/report.html) | `python -m pytest -q tests/integration/test_report_snapshot.py` |
 | Feature joins | [History](src/history.rs) · [Reference](python/temporal_correctness) | `cargo test --locked --test index` |
+| Rolling features | [Rust operator](src/windows.rs) · [SQL oracle](checks/window_oracle.sql) | `cargo test --locked --test windows` |
 | Python bindings | [PyO3](bindings/src) · [Package](python/revision_index) | `python -m pytest -q tests/integration/test_adapter.py` |
 
 To preview the viewer on all 210 saved questions without downloading a

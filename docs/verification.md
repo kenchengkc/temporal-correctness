@@ -241,6 +241,60 @@ python -m checks.portability --shape archive --directory .. \
   /path/to/first/python /path/to/second/python > target/benchmarks/portability.jsonl
 ```
 
+## Nearest matches and rolling features
+
+[Revision 08eb0c6](https://github.com/kenchengkc/temporal-correctness/commit/08eb0c6c162797ffd0cbabe2b2920348479d50e4)
+adds [nearest-event joins](joins.md#match-a-target-inside-a-historical-snapshot)
+and [window aggregates](windows.md). The checks use three sources of
+expected answers.
+
+- **Dated records.** The [SEC replay](../examples/filing_pairs) checks
+  the exact prior filing, the second it became available and the second
+  before. A seven-day tolerance rejects 301 quarterly comparisons.
+  The [payroll replay](../examples/payroll) checks 1,075,680 sums
+  against differences of levels taken directly from the workbook.
+- **Independent SQL.** The [generated tests](../tests/integration/test_oracles.py)
+  use DuckDB to select the highest eligible revision of each event
+  before removing tombstones. The [nearest query](../checks/nearest_oracle.sql)
+  checks source positions, including the first identical copy. The
+  [window query](../checks/window_oracle.sql) checks both counts and
+  the nullable sum. These queries are separate from the faster
+  [benchmark query](../benchmarks/aggregate.py).
+- **Direct scans.** The [enumerator](../examples/exhaustive.rs) checks
+  whether any eligible row supersedes a candidate. It never builds a
+  publication timeline. For each history it checks 25 two-clock and
+  five single-clock lookups, all 125 combinations of target and cutoffs,
+  and the 15 closed intervals at five knowledge cutoffs. A separate
+  [prefix test](../tests/index.rs) checks every live subset for trees
+  of one through twelve leaves.
+
+### Reproduce the comparisons
+
+Use a release build with the test dependencies. The extended runs use
+Linux x86-64, Rust 1.101.0, Python 3.14.11, Hypothesis 6.179.0,
+Polars 2.2.0 and DuckDB 2.0.1.
+
+```sh
+NEAREST_CASES=5000 WINDOW_CASES=5000 POLARS_MAX_THREADS=1 \
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  python -m pytest -q tests/integration/test_oracles.py -k 'nearest or windows' \
+  --hypothesis-seed 20261229 --hypothesis-show-statistics
+
+cargo build --locked --release --example exhaustive
+target/release/examples/exhaustive 3 3
+target/release/examples/exhaustive 5 2
+```
+
+The last command can take hours. The case IDs partition the input.
+For example, to split it into 256 nonoverlapping ranges on Linux, run
+
+```sh
+seq 0 255 | xargs -P 3 -n 1 sh -ec '
+  first=$((4194304 * $1))
+  target/release/examples/exhaustive 5 2 "$first" "$((first + 4194304))"
+' sh
+```
+
 ## Feature joins on December 27, 2026
 
 [Revision f5b0b32](https://github.com/kenchengkc/temporal-correctness/commit/f5b0b32c808ad3fba65bcf3d0856e8e407aca713)

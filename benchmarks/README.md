@@ -9,6 +9,7 @@ python -m benchmarks.disk smoke --verify --repeats 1
 python -m benchmarks.windows --repeats 1
 python -m benchmarks.trace --check-rows
 python -m benchmarks.compare smoke --repeats 1
+python -m benchmarks.aggregate smoke --repeats 1
 ```
 
 | Question | Method and results |
@@ -18,6 +19,7 @@ python -m benchmarks.compare smoke --repeats 1
 | What happens as the number of queries grows? | [Replay and trace alignment](trace.md) |
 | When is a batch faster than a single query? | [Rust scanner](scan.md) |
 | How does history depth affect retrieval? | [Interval tree versus per-document search](retrieval.md) |
+| How much memory do rolling features use? | [Revision windows and SQL](aggregate.md) |
 | How fast are feature lookups? | [Rust, Polars and DuckDB](joins.md) |
 
 Keep local runs in an ignored directory such as `target/benchmarks/`. Record
