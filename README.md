@@ -78,6 +78,16 @@ The highest released revision wins. A null vector deletes an ID.
 Missing availability excludes a revision. Search orders visible documents
 by inner product, breaking ties by ID. Normalize both sides for cosine similarity.
 
+## When a release date loses the time
+
+Two Super Micro Computer 10-Qs arrived two minutes apart. At 16:48,
+rounding both times to midnight chose the December report. Rounding to
+day end chose March. **The recorded answer was September.**
+
+[Replay 5,701 filings](examples/filing_clocks) or [audit your own data](docs/bounds.md).
+The Rust algorithm finds how many source revisions can win and whether
+a particular claim is certain, ambiguous or impossible.
+
 ## Guides
 
 | Task | Start here |
