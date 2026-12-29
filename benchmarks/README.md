@@ -7,6 +7,7 @@ The small checks below use synthetic data and run offline.
 ```sh
 python -m benchmarks.disk smoke --verify --repeats 1
 python -m benchmarks.windows --repeats 1
+python -m benchmarks.bounds smoke --repeats 1
 python -m benchmarks.trace --check-rows
 python -m benchmarks.compare smoke --repeats 1
 ```

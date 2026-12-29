@@ -32,6 +32,7 @@ smoke:
 	python -m checks.backfill
 	python -m benchmarks.windows --repeats 1
 	python -m benchmarks.disk smoke --verify --repeats 1 --batches 16 64
+	python -m benchmarks.bounds smoke --repeats 1
 	python -m benchmarks.trace --check-rows
 	python -m examples.vintages --all-orders
 	python -m examples.vintages.snapshot --check
