@@ -16,6 +16,7 @@ import numpy as np
 import polars as pl
 from revision_index.polars import aggregate_windows
 
+from .aggregate_polars import polars_windows
 from .compare import SEED, workload
 
 # Each release expires at the earliest publication of any higher revision.
@@ -44,7 +45,7 @@ LEFT JOIN active r
 GROUP BY p.query_id ORDER BY p.query_id
 """
 OUTPUT = ["window_count", "window_valid", "window_sum"]
-ENGINES = ("sweep", "partitioned", "duckdb")
+ENGINES = ("sweep", "partitioned", "polars", "duckdb")
 
 
 def inputs(shape: str) -> tuple[pl.DataFrame, pl.DataFrame]:
@@ -74,6 +75,8 @@ def worker(shape: str, engine: str, repeats: int) -> dict[str, Any]:
     with duckdb.connect(config={"threads": 1}) as db:
 
         def run() -> pl.DataFrame:
+            if engine == "polars":
+                return polars_windows(rows, probes)
             if engine != "duckdb":
                 partitions = 8 if engine == "partitioned" else 1
                 return aggregate_windows(
