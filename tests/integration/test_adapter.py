@@ -294,3 +294,55 @@ def test_bad_partition_count(n: int) -> None:
     rows, probes = frames()
     with pytest.raises(ValueError, match="partitions"):
         aggregate_windows(rows, probes, unit="ns", partitions=n)
+
+
+@pytest.mark.parametrize("datetime", [True, False])
+def test_nearest_join_ties_limits_and_withdrawals(datetime: bool) -> None:
+    rows, _ = frames()
+    rows = rows.with_columns(pl.col("event_time") * 2)
+    probes = pl.DataFrame(
+        {
+            "entity": ["A", "A", "A", "A", "A", "Z"],
+            "target": [3, 3, 3, 6, 3, 3],
+            "event_cutoff": [4, 3, 4, 4, 4, 4],
+            "known_at": [4, 4, 5, 3, 6, 3],
+        }
+    )
+    if datetime:
+        ns = pl.Datetime("ns", "UTC")
+        rows = rows.with_columns(pl.col("event_time", "available_at").cast(ns))
+        probes = probes.with_columns(pl.col("target", "event_cutoff", "known_at").cast(ns))
+    index = FrameIndex(rows, unit="ns")
+    assert index.join_nearest(probes)["source_row"].to_list() == [2, 1, 1, 2, None, None]
+    result = index.join_nearest(probes, tolerance=1)
+    assert result.select(probes.columns).equals(probes)
+    assert result["source_row"].to_list() == [2, 1, 1, None, None, None]
+    assert result["match_value"].to_list() == [77, 55, 55, None, None, None]
+    assert result["match_event_time"].dtype == rows["event_time"].dtype
+    assert result.select(pl.exclude(probes.columns)).tail(3).null_count().row(0) == (3,) * 7
+    assert index.join_nearest(probes.clear(), tolerance=0).equals(result.clear())
+    empty = FrameIndex(rows.clear(), unit="ns")
+    assert empty.join_nearest(probes, tolerance=0)["source_row"].null_count() == len(probes)
+
+
+def test_nearest_join_tolerance_and_schema() -> None:
+    rows, _ = frames()
+    low, high = -(2**63), 2**63 - 1
+    source = rows.head(1).with_columns(event_time=pl.lit(low, dtype=pl.Int64))
+    probes = pl.DataFrame(
+        {"entity": ["A"], "target": [high], "event_cutoff": [0], "known_at": [2]}
+    )
+    index = FrameIndex(source, unit="ns")
+    assert index.join_nearest(probes, tolerance=2**64 - 1)["source_row"][0] == 0
+    assert index.join_nearest(probes, tolerance=2**64 - 2)["source_row"][0] is None
+    for limit in (-1, True, 2**64):
+        with pytest.raises(ValueError, match="tolerance"):
+            index.join_nearest(probes, tolerance=limit)
+    with pytest.raises(ValueError, match="two clocks"):
+        FrameIndex(source, unit="ns", single_clock=True).join_nearest(probes)
+    with pytest.raises(ValueError, match="known_at"):
+        index.join_nearest(probes.drop("known_at"))
+    with pytest.raises(ValueError, match="match_value"):
+        index.join_nearest(probes.with_columns(match_value=pl.lit(None)))
+    with pytest.raises(TypeError, match="target"):
+        index.join_nearest(probes.with_columns(pl.col("target").cast(pl.Float64)))

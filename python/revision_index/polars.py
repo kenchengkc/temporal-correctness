@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 _KEYS = ("entity", "event_id", "revision")
 _DATA = ("event_time", "available_at", "value", "deleted")
 _REQUIRED = _KEYS + _DATA
+_MATCH = ("source_row", *("match_" + key for key in _REQUIRED[1:]))
 
 
 def _require(frame: pl.DataFrame, names: Iterable[str]) -> None:
@@ -204,9 +205,42 @@ class FrameIndex:
 
     def join(self, probes: pl.DataFrame) -> pl.DataFrame:
         """Left join source_row and match_* columns; reject name collisions."""
-        output = ["source_row", *("match_" + key for key in _REQUIRED[1:])]
-        _check_output(probes, output)
-        positions = self.positions(probes)
+        _check_output(probes, _MATCH)
+        return self._gather(probes, self.positions(probes))
+
+    def join_nearest(
+        self, probes: pl.DataFrame, *, tolerance: int | None = None
+    ) -> pl.DataFrame:
+        """Left join the visible event closest to target under both hard cutoffs.
+
+        Supply entity, target, event_cutoff and known_at. Ties prefer later
+        times, then greater IDs. Tolerance is an inclusive distance in ticks.
+        Matches outside it leave the source position and all payloads null.
+        """
+        if self._single:
+            raise ValueError("join_nearest requires two clocks")
+        if tolerance is not None and (
+            type(tolerance) is not int or not 0 <= tolerance < 2**64
+        ):
+            raise ValueError("tolerance must be an unsigned 64-bit integer or None")
+        _check_output(probes, _MATCH)
+        _require(probes, ("entity", "target", "event_cutoff", "known_at"))
+        result = self._native.nearest_many(
+            _ids(probes, "entity"),
+            _ticks(probes, self._dtype, "target"),
+            _ticks(probes, self._dtype, "event_cutoff"),
+            _ticks(probes, self._dtype, "known_at"),
+        )
+        positions = pl.Series("source_row", result, dtype=pl.get_index_type())
+        if tolerance is not None:
+            # Widen before subtraction. Two signed ticks can be 2**64 - 1 apart.
+            matched = self._source["event_time"].gather(positions).cast(pl.Int64)
+            target = probes["target"].cast(pl.Int64)
+            gap = (matched.cast(pl.Int128) - target.cast(pl.Int128)).abs()
+            positions = positions.set((gap > tolerance).fill_null(False), None)
+        return self._gather(probes, positions)
+
+    def _gather(self, probes: pl.DataFrame, positions: pl.Series) -> pl.DataFrame:
         return probes.hstack(
             [
                 positions,

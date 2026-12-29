@@ -166,6 +166,28 @@ impl Native {
         }
     }
 
+    fn nearest_many(
+        &self,
+        py: Python<'_>,
+        entities: Vec<String>,
+        targets: Vec<i64>,
+        events: Vec<i64>,
+        known: Vec<i64>,
+    ) -> PyResult<Vec<Option<usize>>> {
+        let Index::Dual(history) = &self.0 else {
+            return Err(PyValueError::new_err("nearest requires two clocks"));
+        };
+        let n = entities.len();
+        if targets.len() != n || events.len() != n || known.len() != n {
+            return Err(PyValueError::new_err("query column lengths differ"));
+        }
+        Ok(py.detach(|| {
+            (0..n)
+                .map(|i| history.nearest(&entities[i], targets[i], events[i], known[i]))
+                .collect()
+        }))
+    }
+
     fn lookup_many(
         &self,
         py: Python<'_>,

@@ -18,11 +18,12 @@ for 107. All three rules use the same issuer, form and publication cutoff.
 
 The Financial Document Retrieval Engine (FDRE) recorded the prior document
 ID for each comparison in its [September 2026 snapshot][snapshot]. From
-the repository root with Revision Index installed, download the two files
+the repository root, install the Polars extra and download the two files
 once. The replay runs offline and checks the SHA-256 of each decompressed
 CSV against FDRE's recorded digest before reading the rows.
 
 ```sh
+python -m pip install '.[polars]'
 data=$(mktemp -d)
 repo=https://raw.githubusercontent.com/kenchengkc/the-financial-document-retrieval-engine
 commit=6904fd7751f1cc1724fac78a2a2a3c14107598e3
@@ -56,8 +57,11 @@ March 2025 filing first qualifies at 10:00:46 UTC on May 2, 2025.
 Agreement measures how well the join reproduces the recorded rule.
 That rule has no distance limit. Of the 1,130 quarterly priors, 829
 fall between six days before the target and one day after it. The
-other **301 end 78 to 281 days after the target**. Review these pairs
-before using them in a year-over-year analysis. This snapshot contains
+other **301 end 78 to 281 days after the target**. The replay checks that
+[`FrameIndex.join_nearest`](../../docs/joins.md#match-a-target-inside-a-historical-snapshot)
+with a seven-day tolerance leaves those 301 probes unmatched and keeps
+the exact prior for each of the other 829. The tolerance is a sensitivity
+check. It cannot establish fiscal comparability. This snapshot contains
 no amendments and has one filing per issuer, form and period.
 
 [snapshot]: https://github.com/kenchengkc/the-financial-document-retrieval-engine/blob/6904fd7751f1cc1724fac78a2a2a3c14107598e3/src/fdre/research/hu5_filing_snapshot.py
