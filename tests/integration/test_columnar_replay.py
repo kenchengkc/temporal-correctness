@@ -68,8 +68,7 @@ def test_single_miss_in_interleaved_parquet_replay(tmp_path: Path, delayed: bool
                     (rows - last) % WIDTH == pending
                 )
                 coordinates[mask, last] = 0.5
-            coordinates = coordinates.ravel()
-            vectors = pa.FixedSizeListArray.from_arrays(coordinates, WIDTH)
+            vectors = pa.FixedSizeListArray.from_arrays(coordinates.ravel(), WIDTH)
             ticks = origin + (rows % buckets) * PER_BUCKET + rows // buckets
             writer.write_table(
                 pa.Table.from_arrays(

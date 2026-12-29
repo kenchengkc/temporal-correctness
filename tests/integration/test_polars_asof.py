@@ -88,3 +88,11 @@ class PolarsAdapterTests(unittest.TestCase):
                 self.assertEqual(
                     polars_join(rows, entity, at(5)), historical_join(rows, entity, at(5))
                 )
+
+    def test_streaming_returns_the_source_position_not_the_event_time(self) -> None:
+        single = Revision("A", "E1", 1, Timestamp(13, "s"), Timestamp(13, "s"), 101)
+        cutoff = Timestamp(17, "s")
+        self.assertEqual(
+            polars_join([single], "A", cutoff, engine="streaming"),
+            historical_join([single], "A", cutoff),
+        )

@@ -34,10 +34,12 @@ def polars_join(
         {"entity": [entity], "cutoff": [cutoff.ticks]},
         schema={"entity": query_dtype, "cutoff": pl.Int64},
     )
+    # Polars 1.32 streaming can substitute event_time for a projected
+    # with_row_index column after join_asof. Carry a real input column.
     history = pl.LazyFrame(
         [
-            (r.entity, r.event_time.ticks, r.event_id, r.revision, r.deleted)
-            for r in published
+            (r.entity, r.event_time.ticks, r.event_id, r.revision, r.deleted, i)
+            for i, r in enumerate(published)
         ],
         schema={
             "entity": history_dtype,
@@ -45,9 +47,10 @@ def polars_join(
             "event_id": pl.String,
             "revision": pl.UInt64,
             "deleted": pl.Boolean,
+            "source": pl.get_index_type(),
         },
         orient="row",
-    ).with_row_index("source")
+    )
     snapshot = (
         history.sort("revision")
         .unique(["entity", "event_id"], keep="last")
