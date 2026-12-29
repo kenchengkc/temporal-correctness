@@ -17,6 +17,7 @@ python -m benchmarks.compare smoke --repeats 1
 | How much memory does a large corpus need? | [Archive construction, scanning and verification](disk.md) |
 | Can the archive skip revisions between query dates? | [Sparse cutoffs](disk.md#sparse-cutoffs) |
 | What happens as the number of queries grows? | [Replay and trace alignment](trace.md) |
+| How much does uncertain release timing cost? | [Interval audit and DuckDB](bounds.md) |
 | When is a batch faster than a single query? | [Rust scanner](scan.md) |
 | How does history depth affect retrieval? | [Interval tree versus per-document search](retrieval.md) |
 | How fast are feature lookups? | [Rust, Polars and DuckDB](joins.md) |

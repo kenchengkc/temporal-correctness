@@ -4,10 +4,12 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import statistics
 import subprocess
 import sys
 import time
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -127,7 +129,19 @@ def main() -> None:
         print(json.dumps(measure(args.shapes[0], args.worker, args.repeats)))
         return
 
-    print(f"seed={SEED} polars={pl.__version__} duckdb={duckdb.__version__}", flush=True)
+    versions = {name: version(name) for name in ("numpy", "pyarrow", "polars", "duckdb")}
+    print(
+        json.dumps(
+            dict(
+                seed=SEED,
+                python=platform.python_version(),
+                machine=platform.machine(),
+                system=platform.system(),
+                **versions,
+            )
+        ),
+        flush=True,
+    )
     env = dict(
         os.environ, POLARS_MAX_THREADS="1", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1"
     )

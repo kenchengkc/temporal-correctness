@@ -151,5 +151,5 @@ large run, append `42 43` to its command to replay just that case.
 A separate [DuckDB query](../checks/bounds_oracle.sql) computes outcomes
 per claim with window functions. It assumes validated input, unique query
 IDs and integer ticks. Cast UTC timestamps to ticks before exporting to
-Arrow to preserve nanoseconds. See the [comparison](../benchmarks/README.md)
+Arrow to preserve nanoseconds. See the [comparison](../benchmarks/bounds.md)
 for timing and memory checks.

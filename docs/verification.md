@@ -5,6 +5,13 @@ The tests compare source identities even when values repeat or are null.
 The extended runs below cover specific inputs. They cannot validate an
 upstream feed or prove correctness for every input.
 
+## Historical joins
+
+[Replay a correction with Polars](reference.md#check-polars-grouping-keys)
+to test entity keys, or [enumerate release schedules](bounds.md#independent-checks)
+when the timestamp itself is uncertain. Both comparisons check the
+identity of each winning source.
+
 ## Historical vector search
 
 The original search and randomized archive results use

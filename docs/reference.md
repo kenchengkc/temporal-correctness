@@ -122,3 +122,69 @@ the reduced inputs, cutoff, query key, expected and observed results,
 and software versions. The reducer tries removing each row again after a
 successful deletion. At termination no single remaining row can be dropped
 while preserving both results. A smaller subset could still exist.
+
+### Reproduce the fork checks
+
+The long comparison used the [b94d6b1 checker](https://github.com/kenchengkc/temporal-correctness/tree/b94d6b1e09dc6e874b6f8c027ebb3ff0eb249a7b/checks)
+and the [b5f2a9e fork](https://github.com/kenchengkc/polars/commit/b5f2a9e984c88cf0e9b9bc3deb50944912e45336)
+on macOS arm64, Python 3.11.18. All **4,194,304** comparisons agreed
+across 524,288 generated histories. Each seed covers two entities, two
+compatible key types and two execution engines. Reversed Enums are
+exercised separately by `verify_polars`.
+
+Build a single pinned revision in an isolated checkout of the fork.
+With its development dependencies and Rust toolchain installed, run
+`make build-fast-release` from the Polars root. Set `POLARS_DIR` to the
+absolute path of that checkout. From this repository run the small
+correction check first.
+
+```sh
+export POLARS_FORCE_PKG=32 POLARS_MAX_THREADS=2
+py="$POLARS_DIR/.venv/bin/python"
+"$py" -c 'import polars, _polars_runtime_32._polars_runtime as native; print(polars.__file__, native.__file__)'
+"$py" -m checks.verify_polars
+"$py" -m checks.polars_cases --seed 31829 --cases 1
+```
+
+For the full run, use the same environment. Each invocation prints its
+starting seed, number of histories, number of comparisons and versions.
+This can take several hours.
+
+```sh
+set -e
+first=0
+while [ "$first" -lt 524288 ]; do
+    "$py" -m checks.polars_cases --seed "$first" --cases 32768
+    first=$((first + 32768))
+done
+```
+
+### Ordered keys and tolerance
+
+The [later fork build](https://github.com/kenchengkc/polars/commit/1123defc101d9ddfd80bdc3b3b758b50e700e776)
+also passed the 36 compatible and four reversed-Enum checks, plus 16,384
+generated comparisons starting at seed 31829. This shorter run overlaps
+the original sample. Both Python join test files passed, 842 tests total.
+
+The ordered key `on` can fail independently of the grouping key `by`.
+For example, the direct Rust grouped join treated 1,000 microseconds and
+1,000 milliseconds as the same timestamp after both became integers.
+A backward join then returned a future row. This reproduced on the
+original fork and a local checkout of [upstream 8f3ca4f](https://github.com/pola-rs/polars/commit/8f3ca4faae9175d048fdd8b4f11508041fa7869e).
+The Python planner already rejected this unit mismatch. The Rust test
+requires an error before conversion, then verifies that normalizing the
+units gives no match at 1 millisecond and a match at 1 second.
+
+A [separate patch](https://github.com/kenchengkc/polars/commit/7785858d5cc2e955914be1839ca295c1cbc27cb5)
+rejects tolerances on keys with no numeric distance. A categorical key is
+compared as text, even when its underlying code is an integer. Planning
+catches the error even when a filter empties the stream. A duration
+string applied to an integer key now returns an invalid-operation error
+instead of a panic.
+
+Run the following from the later fork checkout.
+
+```sh
+cargo test --locked -p polars-ops --features asof_join,dtype-date,dtype-datetime,dtype-categorical --lib
+.venv/bin/python -m pytest -q py-polars/tests/unit/operations/test_join.py py-polars/tests/unit/operations/test_join_asof.py
+```
