@@ -4,6 +4,9 @@ Different revisions can carry the same value. Record the event ID and
 revision alongside each feature so the audit can check its source against
 the full history. It cannot recover missing publication logs.
 
+If your source gives a range of possible release times, use the
+[interval audit](bounds.md) to separate definite errors from uncertain claims.
+
 ## Input contract
 
 The [Polars adapter](../python/revision_index/polars.py) and Parquet CLI

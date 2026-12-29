@@ -19,6 +19,7 @@
 //! assert_eq!(Timeline::build(&rows)?.lookup("X", 4), None);
 //! # Ok::<(), revision_index::BuildError>(())
 //! ```
+pub mod bounds;
 mod build;
 mod history;
 mod retrieval;
@@ -34,15 +35,19 @@ pub use timeline::Timeline;
 /// An input row. Values participate in duplicate validation only. Returned
 /// positions can be used to gather arbitrary additional columns from the source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Revision<'a> {
+pub struct TimedRevision<'a, Availability> {
     pub entity: &'a str,
     pub event_id: &'a str,
     pub revision: u64,
     pub event_time: i64,
-    pub available_at: Option<i64>,
+    pub available_at: Availability,
     pub value: Option<i64>,
     pub deleted: bool,
 }
+
+/// One exact release tick per revision, or `None` for unknown availability.
+/// See [`bounds::BoundedRevision`] for a release known only within an interval.
+pub type Revision<'a> = TimedRevision<'a, Option<i64>>;
 
 /// Errors refer to zero-based positions in the original, unsorted input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

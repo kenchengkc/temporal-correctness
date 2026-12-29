@@ -21,18 +21,12 @@ def audit(revisions: pl.DataFrame, claims: pl.DataFrame, *, unit: Unit) -> pl.Da
     """
     import polars as pl
 
-    from .polars import FrameIndex, _column, _require
+    from .polars import FrameIndex, _claim_ids
 
-    _require(claims, ("used_event_id", "used_revision"))
     reserved = {"audit_status", "used_event_time", "used_available_at"}
     if conflicts := reserved.intersection(claims.columns):
         raise ValueError(f"output columns already exist: {sorted(conflicts)}")
-    ids = _column(claims, "used_event_id", (pl.String,), nullable=True)
-    rev = _column(claims, "used_revision", (pl.Int64, pl.UInt64), nullable=True)
-    if (ids.is_null() != rev.is_null()).any():
-        raise ValueError("used_event_id and used_revision must be null together")
-    if (ids == "").any() or (rev < 0).any():
-        raise ValueError("expected a nonempty used_event_id and a nonnegative used_revision")
+    ids, rev = _claim_ids(claims)
 
     index = FrameIndex(revisions, unit=unit, single_clock="known_at" not in claims)
     expected = index.join(claims)
@@ -89,6 +83,11 @@ def main() -> int:
     parser.add_argument("revisions", type=Path, help="source history (Parquet)")
     parser.add_argument("claims", type=Path, help="feature lineage (Parquet)")
     parser.add_argument("--unit", choices=("s", "ms", "us", "ns"), required=True)
+    parser.add_argument(
+        "--bounds",
+        action="store_true",
+        help="audit earliest and latest release ticks, requiring every claim to be certain",
+    )
     parser.add_argument("--out", type=Path, help="new Parquet path for row-level evidence")
     args = parser.parse_args()
     try:
@@ -96,7 +95,12 @@ def main() -> int:
     except ImportError:
         parser.error("install revision-index with the polars extra")
     try:
-        result = audit(
+        check = audit
+        if args.bounds:
+            from .bounds import audit_bounds
+
+            check = audit_bounds
+        result = check(
             pl.read_parquet(args.revisions), pl.read_parquet(args.claims), unit=args.unit
         )
         if args.out is not None:
@@ -105,6 +109,9 @@ def main() -> int:
     except (OSError, ValueError, TypeError, OverflowError, pl.exceptions.PolarsError) as exc:
         parser.error(str(exc))
     counts = dict(result.group_by("audit_status").len().iter_rows())
+    if args.bounds:
+        print(json.dumps({"rows": len(result), "status": counts}, sort_keys=True))
+        return int(counts.get("certain", 0) != len(result))
     errors = len(result) - counts.get("ok", 0)
     print(
         json.dumps(

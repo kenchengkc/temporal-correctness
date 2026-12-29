@@ -80,6 +80,20 @@ fn simultaneous_batch_shares_each_path_and_skips_empty_roots() {
 }
 
 #[test]
+fn unknown_availability_infers_the_original_revision_type() {
+    let revision = Revision {
+        entity: "X",
+        event_id: "A",
+        revision: 1,
+        event_time: 0,
+        available_at: None,
+        value: None,
+        deleted: false,
+    };
+    assert!(revision.available_at.is_none());
+}
+
+#[test]
 fn unknowns_and_tombstones_stay_distinct() {
     let first = row("x", i64::MIN, i64::MIN);
     let rows = [

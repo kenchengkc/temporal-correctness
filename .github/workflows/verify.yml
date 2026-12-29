@@ -22,6 +22,7 @@ jobs:
           make lint-rust
           cargo test --locked --release
           cargo run --locked --release --example exhaustive -- 3 2
+          cargo run --locked --release --example exhaustive_bounds -- 2 2
 
   python:
     runs-on: ubuntu-latest

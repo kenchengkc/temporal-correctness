@@ -35,6 +35,17 @@ def _column(
     return s
 
 
+def _claim_ids(claims: pl.DataFrame) -> tuple[pl.Series, pl.Series]:
+    _require(claims, ("used_event_id", "used_revision"))
+    ids = _column(claims, "used_event_id", (pl.String,), nullable=True)
+    rev = _column(claims, "used_revision", (pl.Int64, pl.UInt64), nullable=True)
+    if (ids.is_null() != rev.is_null()).any():
+        raise ValueError("used_event_id and used_revision must be null together")
+    if (ids == "").any() or (rev < 0).any():
+        raise ValueError("expected a nonempty used_event_id and a nonnegative used_revision")
+    return ids, rev
+
+
 def _ids(frame: pl.DataFrame, key: str) -> list[str]:
     series = _column(frame, key, (pl.String,))
     if (series == "").any():
