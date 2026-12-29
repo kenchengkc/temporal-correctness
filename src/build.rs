@@ -25,6 +25,20 @@ pub(crate) fn compile<T>(
     clock: impl Fn(i64, i64) -> i64,
     mut emit: impl FnMut(Plan) -> Result<T, BuildError>,
 ) -> Result<HashMap<Box<str>, T>, BuildError> {
+    let mut result = HashMap::new();
+    for_each_group(rows, clock, |entity, plan| {
+        result.insert(Box::from(entity), emit(plan)?);
+        Ok(())
+    })?;
+    Ok(result)
+}
+
+/// Batch operators can consume one entity's plan at a time without retaining an index.
+pub(crate) fn for_each_group(
+    rows: &[Revision<'_>],
+    clock: impl Fn(i64, i64) -> i64,
+    mut emit: impl FnMut(&str, Plan) -> Result<(), BuildError>,
+) -> Result<(), BuildError> {
     u32::try_from(rows.len()).map_err(|_| BuildError::TooManyRows)?;
     for (row, r) in rows.iter().enumerate() {
         if r.entity.is_empty() || r.event_id.is_empty() {
@@ -37,13 +51,11 @@ pub(crate) fn compile<T>(
         let r = &rows[i as usize];
         (r.entity, r.event_id, r.revision, i)
     });
-    let mut result = HashMap::new();
     for group in order.chunk_by(|&a, &b| rows[a as usize].entity == rows[b as usize].entity) {
         let entity = rows[group[0] as usize].entity;
-        let plan = prepare(rows, group, &clock)?;
-        result.insert(Box::from(entity), emit(plan)?);
+        emit(entity, prepare(rows, group, &clock)?)?;
     }
-    Ok(result)
+    Ok(())
 }
 
 fn prepare(

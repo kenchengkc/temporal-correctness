@@ -24,15 +24,17 @@ mod history;
 mod retrieval;
 pub mod scan;
 mod timeline;
+mod windows;
 
 use std::fmt;
 
 pub use history::History;
 pub use retrieval::{Document, Hit, RetrievalError, RetrievalStats, VectorIndex};
 pub use timeline::Timeline;
+pub use windows::{Window, WindowError, WindowStats, aggregate_windows};
 
-/// An input row. Values participate in duplicate validation only. Returned
-/// positions can be used to gather arbitrary additional columns from the source.
+/// An input row. Joins return source positions for gathering other columns.
+/// Window aggregates operate directly on the nullable integer value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Revision<'a> {
     pub entity: &'a str,
