@@ -102,3 +102,23 @@ also reports version 2.2.0, so check the import path and native build.
 See [Polars issue 31829](https://github.com/pola-rs/polars/issues/31829)
 for the original report by bj-data-eng. This check exercises Polars
 directly. The package's [FrameIndex](audit.md) requires string entity IDs.
+
+### Generate and reduce cases
+
+```sh
+python -m checks.polars_cases --seed 0 --cases 32
+python -m checks.polars_cases --seed 31829 --cases 1 --event-time-only
+```
+
+Each seed compares two entities, strings and aligned Enums, and both
+execution modes. The generator shuffles histories with a fixed time tie
+and a pending correction on one entity. The other has random competing
+events, deletions, unknown publication times and large revision numbers.
+
+The second command plants a leak and should exit 1. At seed 31829 with
+Python 3.11 it reduces 22 inputs to the two revisions responsible.
+On a mismatch, save standard output as JSON. It includes a replay command,
+the reduced inputs, cutoff, query key, expected and observed results,
+and software versions. The reducer tries removing each row again after a
+successful deletion. At termination no single remaining row can be dropped
+while preserving both results. A smaller subset could still exist.
