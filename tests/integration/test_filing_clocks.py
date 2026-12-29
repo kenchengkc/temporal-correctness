@@ -93,3 +93,44 @@ def test_conflicting_acceptance_clocks_do_not_justify_a_blanket_shift() -> None:
     records[1]["accession_number"] = "missing"
     with pytest.raises(ValueError, match="missing"):
         compare_sources(records, PGR_SUBMISSIONS)
+
+
+def test_offline_replay_at_every_slider_position() -> None:
+    import json
+    import re
+    from datetime import date, datetime, time
+
+    from examples.filing_clocks.__main__ import tick
+
+    demo = Path(__file__).parents[2] / "examples/filing_clocks/replay.html"
+    match = re.search(
+        r'<script type="application/json" id="reports">(.*?)</script>',
+        demo.read_text(encoding="utf-8"),
+        re.S,
+    )
+    assert match is not None
+    reports = json.loads(match[1])
+    rows, _ = frames(smci())
+    start = tick(date(2025, 2, 25), time(16, 46))
+    releases = [
+        (record["id"], int(datetime.fromisoformat(record["released"]).timestamp()))
+        for record in reports
+    ]
+    assert releases == rows.sort("event_time").select("event_id", "recorded").rows()
+    times = range(start, start + 301)
+    claims = pl.DataFrame(
+        {
+            "entity": ["0001375365:10-Q"] * len(times),
+            "event_cutoff": times,
+            "used_event_id": [
+                next(doc for doc, at in reversed(releases) if at <= cutoff)
+                for cutoff in times
+            ],
+            "used_revision": [1] * len(times),
+        }
+    )
+    exact = rows.with_columns(earliest=pl.col("recorded"), latest=pl.col("recorded"))
+    assert (
+        audit_bounds(exact, claims, unit="s")["audit_status"].to_list() == ["certain"] * 301
+    )
+    assert audit_bounds(rows, claims, unit="s")["possible_rows"].to_list() == [3] * 301

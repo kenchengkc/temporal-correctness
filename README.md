@@ -84,7 +84,9 @@ Two Super Micro Computer 10-Qs arrived two minutes apart. At 16:48,
 rounding both times to midnight chose the December report. Rounding to
 day end chose March. **The recorded answer was September.**
 
-[Replay 5,701 filings](examples/filing_clocks) or [audit your own data](docs/bounds.md).
+[Move the decision clock](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/examples/filing_clocks/replay.html)
+in the offline demo, [replay 5,701 filings](examples/filing_clocks)
+or [audit your own data](docs/bounds.md).
 The Rust algorithm finds how many source revisions can win and whether
 a particular claim is certain, ambiguous or impossible.
 
