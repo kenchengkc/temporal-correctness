@@ -58,23 +58,38 @@ impl Arena {
         Ok(id)
     }
 
-    /// (Event rank, source position) of the last live leaf before end.
-    /// A nonempty subtree entirely inside the prefix always succeeds.
-    fn rightmost(&self, root: u32, lo: u32, hi: u32, end: u32) -> Option<(usize, usize)> {
+    /// Return the rank and source position of the last live leaf before end.
+    /// Only a subtree crossing end can fail after we enter it. Keep the
+    /// closest nonempty subtree entirely to its left as a fallback.
+    fn rightmost(
+        &self,
+        mut root: u32,
+        mut lo: u32,
+        mut hi: u32,
+        end: u32,
+    ) -> Option<(usize, usize)> {
         if root == 0 || end <= lo {
             return None;
         }
-        if hi - lo == 1 {
-            return Some((lo as usize, root as usize - 1));
+        let mut fallback = None;
+        while hi - lo > 1 {
+            let [left, right] = self.0[root as usize - 1];
+            let mid = lo + (hi - lo) / 2;
+            if end > mid && right != 0 {
+                if left != 0 && hi > end {
+                    fallback = Some((left, lo, mid));
+                }
+                root = right;
+                lo = mid;
+            } else if left != 0 {
+                root = left;
+                hi = mid;
+            } else {
+                // This whole range qualifies, so the search cannot fall back twice.
+                (root, lo, hi) = fallback?;
+            }
         }
-        let [left, right] = self.0[root as usize - 1];
-        let mid = lo + (hi - lo) / 2;
-        if end > mid
-            && let Some(hit) = self.rightmost(right, mid, hi, end)
-        {
-            return Some(hit);
-        }
-        self.rightmost(left, lo, mid, end)
+        Some((lo as usize, root as usize - 1))
     }
 
     /// First live rank at or after start. Its time can have multiple live IDs.

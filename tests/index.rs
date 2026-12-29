@@ -190,3 +190,31 @@ fn large_scattered_batches_match_random_access_including_absent_keys() {
         assert_eq!(history.lookup_many(probes[..n].iter().copied()), expected);
     }
 }
+
+#[test]
+fn every_prefix_of_every_live_subset_in_small_trees() {
+    // Vary the tree shape independently of the deletion mask. In particular,
+    // the nearest fully eligible subtree can lie several levels above a gap.
+    let ids: Vec<_> = (0..12).map(|i| i.to_string()).collect();
+    for n in 1..=ids.len() {
+        let mut rows: Vec<_> = ids[..n]
+            .iter()
+            .enumerate()
+            .map(|(i, id)| row(id, i as i64, 0))
+            .collect();
+        for mask in 0..(1_u32 << n) {
+            for (rank, r) in rows.iter_mut().enumerate() {
+                r.deleted = mask & (1 << rank) == 0;
+            }
+            let history = History::build(&rows).unwrap();
+            for end in 0..=n {
+                let expected = rows[..end].iter().rposition(|r| !r.deleted);
+                assert_eq!(
+                    history.lookup("A", end as i64 - 1, 0),
+                    expected,
+                    "n={n} mask={mask:b} end={end}"
+                );
+            }
+        }
+    }
+}
