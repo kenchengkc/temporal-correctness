@@ -32,3 +32,4 @@ __pycache__/
 /queries.parquet
 /periods.jsonl
 /results.jsonl
+/payroll.html
