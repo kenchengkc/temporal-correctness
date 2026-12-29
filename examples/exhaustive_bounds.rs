@@ -33,7 +33,7 @@ fn history(mut code: u64, events: usize, revisions: u64) -> Vec<BoundedRevision<
                 event_time,
                 available_at: Interval { earliest, latest },
                 value: None,
-                deleted: state % 2 == 0,
+                deleted: state.is_multiple_of(2),
             });
         }
     }
