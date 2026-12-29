@@ -261,12 +261,44 @@ expected answers.
   the nullable sum. These queries are separate from the faster
   [benchmark query](../benchmarks/aggregate.py).
 - **Direct scans.** The [enumerator](../examples/exhaustive.rs) checks
-  whether any eligible row supersedes a candidate. It never builds a
-  publication timeline. For each history it checks 25 two-clock and
+  whether any eligible row supersedes a candidate. The reference scan uses
+  only the raw rows. For each history the enumerator checks 25 two-clock and
   five single-clock lookups, all 125 combinations of target and cutoffs,
   and the 15 closed intervals at five knowledge cutoffs. A separate
   [prefix test](../tests/index.rs) checks every live subset for trees
   of one through twelve leaves.
+
+### Results on December 29, 2026
+
+The [CI matrix](https://github.com/kenchengkc/temporal-correctness/actions/runs/52469681135)
+passed on both Python versions and the minimum and stable Rust toolchains.
+The longer checks ran separately against the same source.
+
+Each SQL test accepted 5,000 generated histories and discarded 876 draws.
+The nearest join agreed with SQL on **1,250,000 probes**. Each was
+checked without a distance limit and with limits of zero and one tick.
+The rolling operator agreed on **1,260,000 windows**. Both one and five
+partitions returned the same rows in the same order. These counts exclude
+the repeated settings.
+
+The Rust checks covered every assignment of eight states to each
+event/revision slot. A slot is absent, has unknown availability, or
+is live or deleted at one of three release times. Both runs agreed
+with the direct scan on every comparison.
+
+| Events × revisions | Histories | Backward lookups | Nearest matches | Rolling windows |
+| --- | ---: | ---: | ---: | ---: |
+| 3 × 3 | 134,217,728 | 4,026,531,840 | 16,777,216,000 | 10,066,329,600 |
+| 5 × 2 | 1,073,741,824 | 32,212,254,720 | 134,217,728,000 | 80,530,636,800 |
+
+Three revision slots allow a deletion followed by a restoration. Five
+events exercise tied times and fallback across an uneven tree. The models
+overlap and use one entity, fixed IDs, timestamps and payloads. The counts
+apply to these finite inputs. They exclude development runs and retries.
+
+We checked the 32 and 256 completed case ranges for gaps and overlaps
+and verified the number of comparisons in each. Each range used the same
+release executable. A completed range contains 4,194,304 histories.
 
 ### Reproduce the comparisons
 
@@ -285,14 +317,22 @@ target/release/examples/exhaustive 3 3
 target/release/examples/exhaustive 5 2
 ```
 
-The last command can take hours. The case IDs partition the input.
-For example, to split it into 256 nonoverlapping ranges on Linux, run
+The two full runs can take hours. To split both into independent ranges
+on Linux, replace the last two commands with the following. Each line of
+output identifies a half-open case range and its comparison counts.
+Rerun individual ranges by passing their start and end as the last two
+arguments.
 
 ```sh
-seq 0 255 | xargs -P 3 -n 1 sh -ec '
-  first=$((4194304 * $1))
-  target/release/examples/exhaustive 5 2 "$first" "$((first + 4194304))"
-' sh
+set -e
+for model in "3 3 32" "5 2 256"
+do
+  set -- $model
+  seq 0 "$(($3 - 1))" | xargs -P 3 -n 1 sh -ec '
+    first=$((4194304 * $3))
+    target/release/examples/exhaustive "$1" "$2" "$first" "$((first + 4194304))"
+  ' sh "$1" "$2"
+done
 ```
 
 ## Feature joins on December 27, 2026

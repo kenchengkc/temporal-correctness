@@ -88,7 +88,7 @@ remain hard limits.
 
 The index checks the last live event through the target and the first
 live time after it. Equal distances favor the later time. At a tied
-time the largest live ID wins. The tree needs at most three descents
+time the largest live ID wins. A lookup needs at most three tree searches
 and no extra stored versions. Distances use the full unsigned range.
 A target at or beyond the event cutoff reduces to a backward lookup.
 

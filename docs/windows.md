@@ -8,8 +8,8 @@ Computing rolling sums after keeping only the latest rows loses that history.
 ## Try it in Polars
 
 From a checkout, install with `python -m pip install '.[polars]'`.
-Here the first event was corrected on day 4. The second was withdrawn
-on day 5. The interval stays fixed as the publication cutoff moves.
+Here the first event was corrected at tick 4. The second was withdrawn
+at tick 5. The interval stays fixed as the publication cutoff moves.
 
 ```python
 import polars as pl

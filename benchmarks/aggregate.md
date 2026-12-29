@@ -5,7 +5,7 @@ from **1,078.5 MiB to 505.4 MiB**. The partitioned run took 2.83 seconds
 at the median. On 16,384 windows, partitioning cost more time and saved
 less than 3 MiB. It is optional.
 
-## Results
+## Results during validation
 
 One untimed warm-up and seven timed calls per worker. Times include
 preparation and materializing the result. The ranges show the fastest
@@ -28,6 +28,27 @@ in original query order after every call. Each sum has a separate
 missingness bit. All plans returned the same SHA-256 digest for each
 workload. See the [independent correctness checks](../docs/verification.md)
 for cases outside this generator.
+
+## Repeat after validation
+
+We repeated both workloads after the exhaustive checks finished. This
+second session used the same CPU model, affinity, package versions,
+input seed and release wheel. Other tenants on the shared host were
+outside our control. The method with the lowest median changed on the
+small input. The ordering on the wide input stayed the same.
+
+| Input | Plan | Median (ms) | Range (ms) | Peak RSS (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| Small | Revision Index | 18.2 | 16.7–28.0 | 132.9 |
+| Small | Revision Index, 8 partitions | 22.9 | 19.3–35.8 | 130.5 |
+| Small | Polars, bounded delay | 16.8 | 16.0–23.6 | 133.6 |
+| Small | DuckDB, revision intervals | 27.5 | 26.5–35.2 | 170.6 |
+| Wide | Revision Index | 2,083 | 2,023–2,733 | 1,094.3 |
+| Wide | Revision Index, 8 partitions | 1,950 | 1,849–2,073 | 520.6 |
+| Wide | Polars, bounded delay | 3,166 | 2,810–3,461 | 617.9 |
+| Wide | DuckDB, revision intervals | 9,659 | 9,458–10,078 | 585.6 |
+
+All four workers reproduced the original output digest for each input.
 
 ## Workload
 
@@ -76,7 +97,7 @@ specific plans on two distributions and do not predict a general speedup.
 on Linux x86-64, AMD EPYC 9V74, Rust 1.101.0, Python 3.14.11,
 Polars 2.2.0, DuckDB 2.0.1, PyArrow 27.0.0 and NumPy 2.6.0.
 The release wheel was built with Maturin. Each plan used one thread.
-CPU affinity was set to logical CPU 8 while other validation jobs ran.
+Both runs pinned the workers to logical CPU 8.
 Choose an available CPU on your machine, or omit `taskset`.
 
 ```sh
