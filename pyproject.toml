@@ -12,6 +12,7 @@ description = "Time-travel vector retrieval, RAG evaluation, and point-in-time j
 readme = "README.md"
 
 [project.urls]
+Homepage = "https://kenchengkc.github.io/temporal-correctness/"
 Repository = "https://github.com/kenchengkc/temporal-correctness"
 Documentation = "https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval.md"
 

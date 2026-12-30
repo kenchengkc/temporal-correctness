@@ -4,13 +4,14 @@ At 16:48 Eastern on February 25, 2025, Super Micro Computer's latest
 recorded 10-Q covered **September 2024**. Moving every arrival to the start
 or end of its day gives two different answers. Both miss September.
 
-[Download the interactive replay](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/examples/filing_clocks/replay.html)
-and open it offline. Choose **Second filing**, press Tab to focus the
+[Open the interactive replay](https://kenchengkc.github.io/temporal-correctness/filings.html) or
+[download it](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/examples/filing_clocks/replay.html)
+as one offline file. Choose **Second filing**, press Tab to focus the
 slider and move back one second with the left arrow. The latest period changes from December
 to September. The [test](../../tests/integration/test_filing_clocks.py)
 checks the recorded winner and possible row count at all 301 positions.
 
-[![Recorded September report and the two incorrect rounded answers at 16:48](preview.png)](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/examples/filing_clocks/replay.html)
+[![Recorded September report and the two incorrect rounded answers at 16:48](preview.png)](https://kenchengkc.github.io/temporal-correctness/filings.html)
 
 | Period end | Document ID | Recorded arrival in New York | When it wins at 16:48 |
 | --- | ---: | --- | --- |

@@ -21,7 +21,7 @@ new or changed vectors. The [recorded trace](delayed.jsonl) filled
 every list with valid versions. It recovered 115 of 150 exact hits on
 that release, down from 150. Nineteen questions lost at least one hit.
 
-Look up `rolling-validation` in the report. The expected first hit,
+Look up `rolling-validation` in the [report](https://kenchengkc.github.io/temporal-correctness/faiss.html). The expected first hit,
 `TimeSeriesSplit`, was waiting for its vector. Faiss returned `LeavePOut`
 first. Across the release the number of questions finding their target
 fell from 25 to 21.

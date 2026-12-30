@@ -8,10 +8,11 @@ last revision per quarter in the sample and joining on quarter end gives
 The Rust engine checks both when the quarter ended and when the estimate
 became available. Use it from Python or Polars, or audit a Parquet table.
 
-[![Interactive replay comparing the available GDP estimate with the future revision](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/fc2773da53807576685d823663dff9adf132b0e6/docs/replay.png)](replay.html)
+[![Interactive replay comparing the available GDP estimate with the future revision](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/fc2773da53807576685d823663dff9adf132b0e6/docs/replay.png)](https://kenchengkc.github.io/temporal-correctness/gdp.html)
 
-[Download the offline replay](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/replay.html)
-and open it in a browser. Move the publication clock by a second across
+[Open the replay](https://kenchengkc.github.io/temporal-correctness/gdp.html) or
+[download it](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/replay.html)
+as one offline file. Move the publication clock by a second across
 the September release, then switch quarters. [Data, sources and clock
 assumptions](../examples/vintages/README.md) · [Index design](design.md) ·
 [Measurements](../benchmarks/joins.md) · [Audit a feature table](audit.md)
