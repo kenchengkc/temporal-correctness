@@ -81,3 +81,59 @@ def test_trace_benchmark(tmp_path: Path, clean: bool) -> None:
     )
     assert mlflow["output_bytes"] > run["output_bytes"] > 0
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="requires Unix RSS")
+@pytest.mark.parametrize(("n", "mlflow"), [(100, False), (1000, True)])
+def test_rollout_detects_losses_hidden_by_equal_recall(
+    tmp_path: Path, n: int, mlflow: bool
+) -> None:
+    command = [
+        sys.executable,
+        "-m",
+        "benchmarks.rollout",
+        "--directory",
+        str(tmp_path),
+        "--queries",
+        str(n),
+        "--batch-size",
+        "31",
+    ]
+    order = ["baseline", "challenger", "compare"]
+    if mlflow:
+        command += ["--mlflow", "--compare-first", "--html-limit", "5"]
+        order = ["compare", "baseline", "challenger"]
+    result = json.loads(subprocess.check_output(command, text=True, timeout=30))
+    assert result["order"] == order
+    assert result["trace_format"] == ("mlflow" if mlflow else "run")
+    assert (result["html_bytes"] > 0) == mlflow
+    for name in order:
+        timing = result["timings"][name]
+        assert timing["cli_exit"] == int(name == "compare")
+        assert timing["cli_peak_mib"] > 0 and timing["cli_ms"] > 0
+
+    summary = result["summary"]
+    hits = n * 99 // 100
+    assert result["replay_summary"]["observed_overlap"] == hits
+    assert summary["published"]["before"] == summary["published"]["after"] == hits
+    assert summary["target_losses"] == summary["target_gains"] == n // 100
+    assert summary["failures"] == [
+        "max_regressions",
+        "max_target_losses",
+        "max_snapshot_drop",
+    ]
+    snapshots = result["snapshots"]
+    assert [row["snapshot"] for row in snapshots if row["failed"]] == ["0"]
+    assert [row["published"]["before"] * 100 // row["queries"] for row in snapshots] == [
+        100,
+        96,
+        100,
+        100,
+    ]
+    assert [row["published"]["after"] * 100 // row["queries"] for row in snapshots] == [
+        96,
+        100,
+        100,
+        100,
+    ]
+    assert not list(tmp_path.iterdir())

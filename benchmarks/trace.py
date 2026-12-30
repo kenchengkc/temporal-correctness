@@ -43,10 +43,16 @@ def _observation(i: int, clean: bool) -> tuple[int, int] | None:
     return (target + 1) % WIDTH, epoch  # visible but irrelevant
 
 
-def _mlflow_trace(i: int, hit: tuple[int, int] | None) -> str:
-    """One MLflow 3.18 Trace.to_json() record, without importing the SDK."""
+def _trace_row(
+    i: int, hit: tuple[int, int] | None, *, mlflow: bool, trace_offset: int = 0
+) -> str:
+    """Serialize a run row or an MLflow 3.18 Trace.to_json() record without the SDK."""
     qid, epoch, _ = _query(i)
-    trace_id = f"tr-{i + 1:032x}"
+    if not mlflow:
+        ref = "" if hit is None else f'{{"id":"{_key(hit[0])}","revision":{hit[1]}}}'
+        return f'{{"id":"{qid}","hits":[{ref}]}}'
+    serial = trace_offset + i + 1
+    trace_id = f"tr-{serial:032x}"
     docs = []
     if hit is not None:
         docs.append(
@@ -65,8 +71,8 @@ def _mlflow_trace(i: int, hit: tuple[int, int] | None) -> str:
     start = 1_735_689_600_000_000_000
     span: dict[str, object] = {
         "name": "retrieve",
-        "trace_id": base64.b64encode((i + 1).to_bytes(16)).decode("ascii"),
-        "span_id": base64.b64encode((i + 1).to_bytes(8)).decode("ascii"),
+        "trace_id": base64.b64encode(serial.to_bytes(16)).decode("ascii"),
+        "span_id": base64.b64encode(serial.to_bytes(8)).decode("ascii"),
         "parent_span_id": None,
         "kind": "SPAN_KIND_INTERNAL",
         "start_time_unix_nano": start,
@@ -84,7 +90,7 @@ def _mlflow_trace(i: int, hit: tuple[int, int] | None) -> str:
     return json.dumps({"info": info, "data": {"spans": [span]}})
 
 
-def _generate(root: Path, n: int, clean: bool, *, mlflow: bool = False) -> Path:
+def _write_panel(root: Path, n: int) -> None:
     # Cache just one serialized basis per coordinate. The query and trace
     # streams never retain earlier queries or model outputs.
     vectors = [
@@ -106,15 +112,14 @@ def _generate(root: Path, n: int, clean: bool, *, mlflow: bool = False) -> Path:
                 f'{{"id":"{qid}","cutoff":{epoch},"vector":{vectors[i % WIDTH]},'
                 f'"relevant":["{_key(target)}"]}}\n'
             )
+
+
+def _generate(root: Path, n: int, clean: bool, *, mlflow: bool = False) -> Path:
+    _write_panel(root, n)
     path = root / ("traces.jsonl" if mlflow else "run.jsonl")
     with path.open("x", encoding="ascii") as f:
         for i in reversed(range(n)):
-            hit = _observation(i, clean)
-            if mlflow:
-                f.write(_mlflow_trace(i, hit) + "\n")
-                continue
-            ref = "" if hit is None else f'{{"id":"{_key(hit[0])}","revision":{hit[1]}}}'
-            f.write(f'{{"id":"{_query(i)[0]}","hits":[{ref}]}}\n')
+            f.write(_trace_row(i, _observation(i, clean), mlflow=mlflow) + "\n")
     return path
 
 
