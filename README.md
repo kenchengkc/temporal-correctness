@@ -27,6 +27,13 @@ those embeddings recovered 143 of 150 exact hits, up from 115. We rebuilt
 the index after each repair. With each question held out in turn, the
 same budget recovered 134 hits. [Reproduce the experiment](examples/sklearn_history/FAISS.md).
 
+Could we choose the repairs before seeing the new questions? In a
+[six-release simulation](examples/sklearn_history/TRANSFER.md), prioritizing
+APIs from the previous release’s rankings beat random selection by 8.23
+percentage points when the same questions recurred. With questions from
+the target module held out, the edge fell to 0.75 points. Both estimates
+use 15 repairs per release and average over ties.
+
 Search quality can also change while published recall stays flat. On
 [VersionQA](examples/versionqa.md), 25 questions had five pending targets
 and five searchable alternatives. Raising Faiss HNSW `efSearch` from 5 to 10

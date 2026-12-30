@@ -65,6 +65,10 @@ for all 30. Uniform selection without replacement gives
 repairs on the original panel. That budget reaches 89.3% on held-out
 questions. The ranking is specific to the workload.
 
+The rankings above use the current release. In a separate
+[queue experiment](TRANSFER.md), we used only the preceding release’s
+rankings to prioritize a new batch, then scored the plan on the next release.
+
 ## Reproduce
 
 Build `sklearn-run` with the [CPU setup](README.md#reproduce-the-experiment).
