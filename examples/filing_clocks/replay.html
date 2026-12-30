@@ -3,25 +3,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Two filings, 121 seconds apart · Revision Index</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23006a58' stroke-width='3.4'%3E%3Cpath d='M2 24h9v-8h9V8h10'/%3E%3C/svg%3E">
 <style>
 :root {
   color-scheme: light;
-  --ink: #132e33; --muted: #4a6467; --line: #ced8d5;
-  --green: #00685b; --rust: #9c401d; --paper: #fafbf8;
+  --ink: #162c29; --muted: #536560; --line: #ced6ce;
+  --green: #006a58; --rust: #a4401b; --paper: #f6f6ef;
 }
 * {box-sizing: border-box}
 body {margin: 0; color: var(--ink); background: var(--paper); font: 16px/1.5 system-ui, sans-serif;
   font-variant-numeric: tabular-nums}
-main {max-width: 1120px; margin: auto; padding: 0 clamp(18px, 5vw, 62px) 36px}
+main {width: min(1100px, 100% - 36px); margin: auto; padding: 18px 0 36px}
 header, .split, .steps, .scale {display: flex; justify-content: space-between; align-items: center}
-header {padding: 20px 0; border-bottom: 1px solid var(--line); font-size: 14px}
-header strong {display: flex; gap: 9px; align-items: center; font-size: 17px; letter-spacing: -.5px}
+header {padding-bottom: 10px; border-bottom: 1px solid var(--ink); font-size: 15px}
+header a {padding: 6px 0}
+.brand {display: flex; gap: 9px; align-items: center; letter-spacing: .1em; text-transform: uppercase;
+  font: 600 14px ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace}
 a {color: var(--green); text-underline-offset: 3px}
-h1 {text-wrap: balance; font: 500 clamp(35px, 4.8vw, 58px)/1.08 Georgia, serif; letter-spacing: -.045em;
-  margin: 12px 0}
+h1 {text-wrap: balance; font: 400 clamp(35px, 4.8vw, 58px)/1.08 Georgia, serif; letter-spacing: -.045em;
+  margin: 34px 0 12px}
 p {color: var(--muted); margin: 0}
-.meta {font-size: 13px; letter-spacing: .07em; text-transform: uppercase; font-weight: 650;
-  margin-top: 30px; color: var(--green)}
 .intro {max-width: 730px; font-size: 18px}
 strong {color: var(--ink)}
 .clock {margin: 28px 0 0; padding: 22px clamp(16px, 3vw, 32px) 18px; border: 1px solid var(--line);
@@ -52,14 +53,14 @@ input::-webkit-slider-thumb {appearance: none; width: 22px; height: 22px; backgr
   border: 3px solid white; box-shadow: 0 1px 4px #132e3380; border-radius: 50%; transform: translateY(22px)}
 input::-moz-range-thumb {width: 16px; height: 16px; background: var(--ink);
   border: 3px solid white; box-shadow: 0 1px 4px #132e3380; border-radius: 50%; transform: translateY(22px)}
-.scale {color: var(--muted); font-size: 13px; padding-top: 6px}
+.scale {color: var(--muted); font-size: 14px; padding-top: 6px}
 .scale span {width: 0; display: flex; justify-content: center}
 .scale span:first-child {justify-content: start}
 .scale span:last-child {justify-content: end}
 #context {font-size: 15px; min-height: 1.5em; margin-top: 17px}
 table {border-collapse: collapse; width: 100%; margin: 24px 0 14px; text-align: left}
 td, th {padding: 11px 12px; border-bottom: 1px solid var(--line)}
-thead th {font-size: 13px; font-weight: 550; color: var(--muted)}
+thead th {font-size: 14px; font-weight: 550; color: var(--muted)}
 tbody th {font-weight: 500}
 td:last-child, th:last-child {text-align: right}
 tbody tr:first-child {background: #e4f1eb; color: #005247}
@@ -67,37 +68,35 @@ tbody tr:first-child > * {font-weight: 650}
 td:last-child {font-size: 14px}
 td.miss {color: var(--rust)}
 .note {max-width: 825px; font-size: 15px}
-footer {border-top: 1px solid var(--line); margin-top: 26px; padding-top: 16px; font-size: 13px;
+footer {border-top: 1px solid var(--line); margin-top: 26px; padding-top: 16px; font-size: 14px;
   color: var(--muted)}
 footer a {display: inline-block; padding-block: 5px; margin-right: 12px}
 @media (max-width: 640px) {
-  header {padding: 14px 0}
-  .meta {font-size: 11px; margin-top: 20px}
+  main {padding-top: 10px}
+  h1 {margin-top: 24px}
   .intro {font-size: 16px}
   .split {display: block}
   .clock {margin-top: 20px; padding-block: 16px}
   .steps {margin-top: 13px; justify-content: start; gap: 5px; align-items: stretch}
-  button {flex: 1 1 auto; padding: 7px 4px; font-size: 13px}
+  button {flex: 1 1 auto; padding: 7px 4px}
   .scale span:nth-child(2), .scale span:nth-child(5) {visibility: hidden}
-  .bands span, .scale {font-size: 12px}
+  .bands span {font-size: 14px}
   table {font-size: 14px; margin-top: 16px}
   td, th {padding: 10px 4px}
-  td:last-child, thead th {font-size: 12px}
   #context {min-height: 3em; font-size: 14px}
 }
 </style>
 <main>
   <header>
-    <strong><svg width="25" height="24" viewBox="0 0 25 24" fill="none" aria-hidden="true">
-      <path d="M0 20h9v-6h7V8h9" stroke="#00685b" stroke-width="3"/>
-      <path d="M0 11h4V5h8" stroke="#9c401d" stroke-width="3"/>
-    </svg>Revision Index</strong>
+    <div class="brand"><svg width="29" height="25" viewBox="0 0 29 25" fill="none" stroke="#006a58" stroke-width="2.6" aria-hidden="true">
+      <path d="M1 20h8v-8h9V4h9"/><path d="M11 20h7v-8h9" opacity=".45"/>
+    </svg>Revision Index</div>
     <a href="https://github.com/kenchengkc/temporal-correctness/tree/main/examples/filing_clocks">Data &amp; code</a>
   </header>
-  <p class="meta">Super Micro Computer · 10-Q · <time datetime="2025-02-25" style="white-space: nowrap">Feb 25, 2025</time></p>
   <h1>Two filings, 121 seconds apart</h1>
-  <p class="intro">Which quarterly report was the latest on record? Move the decision time to
-    compare the recorded timestamps with two ways of filling in a missing time.</p>
+  <p class="intro">Super Micro Computer filed two quarterly reports (10-Qs) on February 25, 2025. Which was
+    the latest on record? Move the decision time to compare the recorded timestamps with two ways
+    of filling in a missing time.</p>
   <section class="clock" aria-label="Recorded filing timeline">
     <div class="split">
       <div><label for="time">Decision time in New York</label><output for="time" id="stamp">16:48:00</output></div>
