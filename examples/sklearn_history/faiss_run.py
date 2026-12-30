@@ -12,6 +12,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 Row = dict[str, Any]
+IVF_LISTS = 8
+HNSW_LINKS = 16
 
 
 def _read(path: Path) -> list[Row]:
@@ -38,6 +40,31 @@ def _matrix(rows: list[Row]) -> NDArray[np.float32]:
     return data
 
 
+def _build_index(
+    matrix: NDArray[np.float32],
+    *,
+    ef_search: int | None = None,
+    links: int | None = None,
+    nprobe: int | None = None,
+) -> Any:
+    """Build one inner-product index using only this snapshot's searchable vectors."""
+    dim = matrix.shape[1]
+    if ef_search is not None:
+        index = faiss.IndexHNSWFlat(dim, links or HNSW_LINKS, faiss.METRIC_INNER_PRODUCT)
+        index.hnsw.efConstruction = 80
+        index.hnsw.efSearch = ef_search
+    else:
+        index = faiss.IndexFlatIP(dim)
+        if nprobe is not None:
+            if len(matrix) < IVF_LISTS:
+                raise ValueError(f"IVF training requires at least {IVF_LISTS} vectors")
+            index = faiss.IndexIVFFlat(index, dim, IVF_LISTS, faiss.METRIC_INNER_PRODUCT)
+            index.train(matrix)
+            index.nprobe = nprobe
+    index.add(matrix)
+    return index
+
+
 def trace(
     documents: list[Row],
     queries: list[Row],
@@ -46,9 +73,16 @@ def trace(
     delayed: bool = False,
     readiness: list[Row] | None = None,
     ef_search: int | None = None,
+    links: int | None = None,
+    nprobe: int | None = None,
+    index_sizes: list[dict[str, int]] | None = None,
 ) -> list[Row]:
     if ef_search is not None and ef_search < 5:
         raise ValueError("ef_search must be at least k (5)")
+    if links is not None and (ef_search is None or links < 2):
+        raise ValueError("links requires ef_search and must be at least 2")
+    if nprobe is not None and (ef_search is not None or not 1 <= nprobe <= IVF_LISTS):
+        raise ValueError(f"nprobe must be 1 to {IVF_LISTS} and cannot be used with ef_search")
     ready = None
     if readiness is not None:
         if not historical or delayed:
@@ -91,26 +125,37 @@ def trace(
                 for row in live
                 if (tick := ready[row["id"], row["revision"]]) is not None and tick <= cutoff
             ]
+        if index_sizes is not None:
+            index_sizes.append(
+                {
+                    "cutoff": cutoff,
+                    "queries": len(positions),
+                    "vectors": len(live),
+                    "bytes": 0,
+                }
+            )
         if not live:
             continue
         matrix = _matrix(live)
         if matrix.shape[1] != vectors.shape[1]:
             raise ValueError("document and query dimensions differ")
-        if ef_search is None:
-            index = faiss.IndexFlatIP(matrix.shape[1])
-        else:
-            index = faiss.IndexHNSWFlat(matrix.shape[1], 16, faiss.METRIC_INNER_PRODUCT)
-            index.hnsw.efConstruction = 80
-            index.hnsw.efSearch = ef_search
-        index.add(matrix)
+        index = _build_index(matrix, ef_search=ef_search, links=links, nprobe=nprobe)
+        if index_sizes is not None:
+            index_sizes[-1]["bytes"] = faiss.serialize_index(index).nbytes
         scores, matches = index.search(vectors[positions], min(5, len(live)))
-        if (matches < 0).any() or not np.isfinite(scores).all():
-            raise ValueError("Faiss returned missing hits or non-finite scores")
+        # IVF may probe fewer than k vectors. Faiss pads those slots with -1.
+        min_label = -1 if nprobe is not None else 0
+        if (matches < min_label).any() or (matches >= len(live)).any():
+            raise ValueError("Faiss returned an invalid label")
+        if not np.isfinite(scores).all():
+            raise ValueError("Faiss returned non-finite scores")
         # A Faiss integer label is local to this snapshot. Preserve the exact
         # document revision for auditing after the index is discarded.
         for i, labels in zip(positions, matches, strict=True):
             result[i]["hits"] = [
-                {"id": live[j]["id"], "revision": live[j]["revision"]} for j in labels
+                {"id": live[j]["id"], "revision": live[j]["revision"]}
+                for j in labels
+                if j != -1
             ]
     return result
 
@@ -124,12 +169,23 @@ def main() -> None:
     parser.add_argument(
         "--readiness", type=Path, help="JSONL readiness log for historical mode"
     )
-    parser.add_argument(
+    search = parser.add_mutually_exclusive_group()
+    search.add_argument(
         "--ef-search", type=int, help="use HNSW at this search depth (default: exact)"
+    )
+    search.add_argument(
+        "--nprobe", type=int, help=f"use IVF and search this many of {IVF_LISTS} lists"
+    )
+    parser.add_argument(
+        "--links", type=int, help=f"HNSW M for --ef-search (default: {HNSW_LINKS})"
+    )
+    parser.add_argument(
+        "--index-sizes", action="store_true", help="print serialized index sizes as JSON"
     )
     parser.add_argument("--out", required=True, type=Path, help="new JSONL file")
     args = parser.parse_args()
     faiss.omp_set_num_threads(1)
+    sizes: list[dict[str, int]] | None = [] if args.index_sizes else None
     try:
         rows = trace(
             _read(args.directory / "documents.jsonl"),
@@ -138,11 +194,17 @@ def main() -> None:
             delayed=args.mode == "delayed",
             readiness=_read(args.readiness) if args.readiness else None,
             ef_search=args.ef_search,
+            links=args.links,
+            nprobe=args.nprobe,
+            index_sizes=sizes,
         )
         with args.out.open("x", encoding="utf-8") as f:
             for row in rows:
                 print(json.dumps(row, separators=(",", ":")), file=f)
-    except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+        if sizes is not None:
+            total = sum(s["bytes"] for s in sizes)
+            print(json.dumps({"serialized_bytes": total, "snapshots": sizes}))
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RuntimeError) as e:
         parser.error(str(e))
 
 
