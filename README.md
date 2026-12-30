@@ -44,6 +44,17 @@ Replace `--html diagnosis.html` with `--backfill plan.jsonl` to generate a
 replace the HTML option with `--min-recall 0.95`. The command exits 1
 because published recall is 50%.
 
+### Start from MLflow
+
+Already logging retrieval spans? Replace the `--run` and `--candidates`
+options above with `--mlflow "$d/traces.jsonl" --retriever retrieve --candidate-span search`.
+Search the offline report by trace ID to find the query and both calls.
+The reader works without a tracking server or the MLflow package.
+
+Query identity matters. Reusing the latest result for each repeated prompt
+in the study below would assign **313 future hits** to earlier queries.
+[Replay the archived traces and check the alignment in Polars](docs/mlflow.md).
+
 ## A delayed batch in Faiss
 
 We replayed 30 questions across seven scikit-learn releases with MiniLM
