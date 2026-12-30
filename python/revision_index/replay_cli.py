@@ -22,6 +22,7 @@ from .replay import (
     Readiness,
     Reference,
     Result,
+    Run,
     _labels,
     iter_replay,
     render_html,
@@ -166,9 +167,13 @@ def main() -> int:
         help="require this exact-set recall in every occupied bucket",
     )
     parser.add_argument("queries", type=Path, help="historical queries in JSONL or Parquet")
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--run", type=Path, help="check an observed run, fail on invalid hits"
     )
+    source.add_argument("--mlflow", type=Path, help="read MLflow Trace.to_json() lines")
+    parser.add_argument("--retriever", help="exact MLflow span name for returned documents")
+    parser.add_argument("--candidate-span", help="MLflow span name for the candidate pool")
     parser.add_argument(
         "--readiness", type=Path, help="first searchable tick per published vector (JSONL)"
     )
@@ -197,12 +202,21 @@ def main() -> int:
     parser.add_argument("--html", type=Path, help="write a new offline report")
     parser.add_argument("--out", type=Path, help="write a new JSON report")
     args = parser.parse_args()
-    if args.min_recall is not None and not args.run:
-        parser.error("--min-recall requires --run")
-    if args.min_searchable_recall is not None and not (args.run and args.readiness):
-        parser.error("--min-searchable-recall requires --run and --readiness")
-    if args.candidates and not args.run:
-        parser.error("--candidates requires --run")
+    recorded = args.run or args.mlflow
+    if args.mlflow and not args.retriever:
+        parser.error("--mlflow requires --retriever")
+    if not args.mlflow and (args.retriever is not None or args.candidate_span is not None):
+        parser.error("--retriever and --candidate-span require --mlflow")
+    if args.candidate_span is not None and args.candidates:
+        parser.error("choose --candidates or --candidate-span")
+    if args.min_recall is not None and not recorded:
+        parser.error("--min-recall requires --run or --mlflow")
+    if args.min_searchable_recall is not None and not (recorded and args.readiness):
+        parser.error(
+            "--min-searchable-recall requires --readiness and either --run or --mlflow"
+        )
+    if args.candidates and not recorded:
+        parser.error("--candidates requires --run or --mlflow")
     if args.backfill and not args.readiness:
         parser.error("--backfill requires --readiness")
     if args.verify and not args.archive:
@@ -212,8 +226,8 @@ def main() -> int:
         parser.error("choose --jsonl, --by-time, --backfill or full report outputs")
     if args.bucket_ticks is not None and (not args.by_time or args.bucket_ticks < 1):
         parser.error("--bucket-ticks requires --by-time and a positive width")
-    if args.min_bucket_recall is not None and (not args.by_time or not args.run):
-        parser.error("--min-bucket-recall requires --by-time and --run")
+    if args.min_bucket_recall is not None and (not args.by_time or not recorded):
+        parser.error("--min-bucket-recall requires --by-time and either --run or --mlflow")
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
     try:
@@ -252,8 +266,21 @@ def _run(args: argparse.Namespace) -> int:
             db = resources.enter_context(closing(sqlite3.connect("")))
             return _Trace(db, path)
 
-        trace = load_trace(args.run)
-        candidates = load_trace(args.candidates)
+        trace: Run | None
+        candidates: Run | None = load_trace(args.candidates)
+        if args.mlflow:
+            from .mlflow import open_run
+
+            run = resources.enter_context(
+                open_run(
+                    args.mlflow, retriever=args.retriever, candidate_span=args.candidate_span
+                )
+            )
+            trace = run.observed
+            if run.candidates is not None:
+                candidates = run.candidates
+        else:
+            trace = load_trace(args.run)
         readiness = (
             (Readiness(**row) for row in _rows(args.readiness)) if args.readiness else None
         )

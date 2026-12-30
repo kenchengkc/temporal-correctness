@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import platform
@@ -42,7 +43,48 @@ def _observation(i: int, clean: bool) -> tuple[int, int] | None:
     return (target + 1) % WIDTH, epoch  # visible but irrelevant
 
 
-def _generate(root: Path, n: int, clean: bool) -> None:
+def _mlflow_trace(i: int, hit: tuple[int, int] | None) -> str:
+    """One MLflow 3.18 Trace.to_json() record, without importing the SDK."""
+    qid, epoch, _ = _query(i)
+    trace_id = f"tr-{i + 1:032x}"
+    docs = []
+    if hit is not None:
+        docs.append(
+            {"id": _key(hit[0]), "metadata": {"revision": hit[1]}, "page_content": ""}
+        )
+    info = {
+        "trace_id": trace_id,
+        "state": "OK",
+        "trace_location": {
+            "type": "MLFLOW_EXPERIMENT",
+            "mlflow_experiment": {"experiment_id": "0"},
+        },
+        "request_time": "2025-01-01T00:00:00Z",
+        "execution_duration_ms": 1,
+    }
+    start = 1_735_689_600_000_000_000
+    span: dict[str, object] = {
+        "name": "retrieve",
+        "trace_id": base64.b64encode((i + 1).to_bytes(16)).decode("ascii"),
+        "span_id": base64.b64encode((i + 1).to_bytes(8)).decode("ascii"),
+        "parent_span_id": None,
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": start,
+        "end_time_unix_nano": start + 1_000_000,
+        "events": [],
+        "links": [],
+        "status": {"code": "STATUS_CODE_OK", "message": ""},
+        "attributes": {
+            "mlflow.spanType": json.dumps("RETRIEVER"),
+            "mlflow.traceRequestId": json.dumps(trace_id),
+            "mlflow.spanInputs": json.dumps({"query_id": qid, "cutoff": epoch}),
+            "mlflow.spanOutputs": json.dumps(docs),
+        },
+    }
+    return json.dumps({"info": info, "data": {"spans": [span]}})
+
+
+def _generate(root: Path, n: int, clean: bool, *, mlflow: bool = False) -> Path:
     # Cache just one serialized basis per coordinate. The query and trace
     # streams never retain earlier queries or model outputs.
     vectors = [
@@ -64,11 +106,16 @@ def _generate(root: Path, n: int, clean: bool) -> None:
                 f'{{"id":"{qid}","cutoff":{epoch},"vector":{vectors[i % WIDTH]},'
                 f'"relevant":["{_key(target)}"]}}\n'
             )
-    with (root / "run.jsonl").open("x", encoding="ascii") as f:
+    path = root / ("traces.jsonl" if mlflow else "run.jsonl")
+    with path.open("x", encoding="ascii") as f:
         for i in reversed(range(n)):
             hit = _observation(i, clean)
+            if mlflow:
+                f.write(_mlflow_trace(i, hit) + "\n")
+                continue
             ref = "" if hit is None else f'{{"id":"{_key(hit[0])}","revision":{hit[1]}}}'
             f.write(f'{{"id":"{_query(i)[0]}","hits":[{ref}]}}\n')
+    return path
 
 
 def _expected(n: int, clean: bool) -> dict[str, int]:
@@ -122,14 +169,14 @@ def _evidence(key: int, rev: int, at: int, score: float | None) -> dict[str, obj
     )
 
 
-def _check_rows(path: Path, n: int, clean: bool) -> None:
+def _check_rows(path: Path, n: int, clean: bool, *, mlflow: bool = False) -> None:
     with path.open(encoding="utf-8") as f:
         for i, line in zip(range(n), f, strict=True):
             qid, epoch, target = _query(i)
             final = EPOCHS - 1
             latest = _evidence((i - final) % WIDTH, final, epoch, 1.0)
             ref = _observation(i, clean)
-            expected = dict(
+            expected: dict[str, object] = dict(
                 id=qid,
                 text="",
                 cutoff=str(epoch),
@@ -142,6 +189,12 @@ def _check_rows(path: Path, n: int, clean: bool) -> None:
                 as_of=[_evidence(target, epoch, epoch, 1.0)],
                 observed=[] if ref is None else [_evidence(*ref, epoch, None)],
             )
+            if mlflow:
+                expected["span"] = {
+                    "trace_id": f"tr-{i + 1:032x}",
+                    "span_id": f"{i + 1:016x}",
+                    "duration_ns": "1000000",
+                }
             if json.loads(line) != expected:
                 raise RuntimeError(f"unexpected replay result for {qid}")
 
@@ -152,6 +205,11 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--limit", type=int, default=0, help="Linux address-space cap in MiB")
     parser.add_argument("--clean", action="store_true", help="use correct observations only")
+    parser.add_argument(
+        "--mlflow",
+        action="store_true",
+        help="generate MLflow retriever traces instead of run rows",
+    )
     parser.add_argument(
         "--check-rows", action="store_true", help="write and check all results"
     )
@@ -170,7 +228,8 @@ def main() -> None:
 
     with TemporaryDirectory(dir=args.directory, prefix=".trace-bench-") as directory:
         root = Path(directory).resolve()
-        _generate(root, args.queries, args.clean)
+        trace = _generate(root, args.queries, args.clean, mlflow=args.mlflow)
+        trace_bytes = trace.stat().st_size
         inputs = sum(p.stat().st_size for p in root.iterdir())
         cmd = [
             sys.executable,
@@ -178,8 +237,6 @@ def main() -> None:
             "revision_index.replay_cli",
             "docs.jsonl",
             "queries.jsonl",
-            "--run",
-            "run.jsonl",
             "-k",
             "1",
             "--min-recall",
@@ -187,6 +244,10 @@ def main() -> None:
             "--batch-size",
             str(args.batch_size),
         ]
+        if args.mlflow:
+            cmd += ["--mlflow", trace.name, "--retriever", "retrieve"]
+        else:
+            cmd += ["--run", trace.name]
         if args.check_rows:
             cmd += ["--jsonl", "results.jsonl"]
         env = dict(os.environ, SQLITE_TMPDIR=str(root), TMPDIR=str(root))
@@ -206,7 +267,7 @@ def main() -> None:
         output_bytes = 0
         if args.check_rows:
             path = root / "results.jsonl"
-            _check_rows(path, args.queries, args.clean)
+            _check_rows(path, args.queries, args.clean, mlflow=args.mlflow)
             output_bytes = path.stat().st_size
 
     print(
@@ -221,6 +282,8 @@ def main() -> None:
                 documents=WIDTH * EPOCHS,
                 batch_size=args.batch_size,
                 clean=args.clean,
+                trace_format="mlflow" if args.mlflow else "run",
+                trace_bytes=trace_bytes,
                 input_bytes=inputs,
                 output_bytes=output_bytes,
                 limit_mib=args.limit or None,

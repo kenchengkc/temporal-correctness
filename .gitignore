@@ -24,6 +24,11 @@ __pycache__/
 /versionqa-run/
 /demo.html
 /diagnosis.html
+/traces.html
+/traces.json
+/one-call.jsonl
+/archived.jsonl
+/archived.html
 /plan.jsonl
 /demo.json
 /study.html

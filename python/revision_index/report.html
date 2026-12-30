@@ -128,6 +128,10 @@ svg { flex-shrink: 0 }
 #context { font-size: .9rem; margin-top: 7px }
 #context b { color: var(--teal); font-weight: 600 }
 #context strong { display: inline-block }
+#trace { margin-top: 9px; font-size: .81rem }
+#trace summary { padding: 3px 0; color: var(--teal) }
+#trace code { user-select: all; overflow-wrap: anywhere; font: .79rem var(--mono); color: var(--ink) }
+#trace p { margin: 5px 0 0 16px }
 #empty { padding: 30px 24px }
 .results { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-top: 1px solid var(--rule) }
 .column + .column { border-left: 1px solid var(--rule) }
@@ -331,6 +335,10 @@ details b { color: var(--ink) }
       <div class="question" aria-live="polite" aria-atomic="true">
         <h3 id="text"></h3>
         <p id="context" class="muted"></p>
+        <details id="trace" hidden>
+          <summary>MLflow trace <code id="trace-id"></code></summary>
+          <div id="spans"></div>
+        </details>
       </div>
       <div class="results">
         <div class="column">
@@ -428,6 +436,10 @@ $("metadata").textContent = [label(queries.length,"query","queries"),
 $("corpus").textContent = "Input rows excluded for unknown availability · " + count(report.unknown);
 
 const traced = queries[0]?.observed != null;
+if (queries.some(q => q.span || q.candidate_span)) {
+  $("search").placeholder = "Find a query, document or trace";
+  $("search").setAttribute("aria-label","Find a query, document, trace or span");
+}
 const paired = queries[0]?.searchable != null;
 const stages = queries[0]?.stages ?? {};
 const readiness = "ready_hits" in stages;
@@ -781,6 +793,18 @@ function render() {
       " latest hits invalid", s.expired ? "alert" : "")," · ",count(q.filtered.length) + " kept after filtering");
     if (s.filtered < q.filtered.length) context.append(", " + count(s.filtered) + " in the as-of top k");
   }
+  const trace = q.span || q.candidate_span;
+  $("trace").hidden = !trace;
+  if (trace) {
+    $("trace-id").textContent = trace.trace_id;
+    $("spans").replaceChildren();
+    for (const [role,span] of [["Observed",q.span],["Candidates",q.candidate_span]]) {
+      if (!span) continue;
+      const line = element("p",role + " · ");
+      line.append(element("code",span.span_id)," · " + count(BigInt(span.duration_ns)) + " ns");
+      $("spans").append(line);
+    }
+  }
   $("query-id").textContent = q.id + " · cutoff " + q.cutoff;
   $("targets").textContent = q.relevant.length
     ? q.relevant.map(id => id + (q.eligible?.includes(id) ? " (visible)" : " (unavailable)")).join(" · ")
@@ -809,6 +833,7 @@ function filter(previous) {
     if (!term) return true;
     const contains = text => text.toLowerCase().includes(term);
     return contains(q.id) || contains(q.text) || q.relevant.some(contains) ||
+      [q.span,q.candidate_span].some(s => s && (contains(s.trace_id) || contains(s.span_id))) ||
       [q.latest,q.as_of,q.searchable ?? [],q.observed ?? []].some(hits => hits.some(h => contains(h.id)));
   });
   const options = document.createDocumentFragment();

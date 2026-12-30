@@ -50,6 +50,34 @@ class Reference:
     revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class RecordedSpan:
+    """A retrieval call with an explicit historical cutoff and a separate wall clock."""
+
+    query_id: str
+    cutoff: int
+    hits: tuple[Reference, ...]
+    trace_id: str
+    span_id: str
+    duration_ns: int
+
+    def info(self) -> SpanInfo:
+        """Return the identifiers and exact elapsed time for a JSON report."""
+        _integer(self.duration_ns, "span duration", 0, MAX_TICK)
+        return SpanInfo(
+            trace_id=self.trace_id, span_id=self.span_id, duration_ns=str(self.duration_ns)
+        )
+
+
+class SpanInfo(TypedDict):
+    trace_id: str
+    span_id: str
+    duration_ns: str
+
+
+Run = Mapping[str, Sequence[Reference] | RecordedSpan]
+
+
 class Evidence(TypedDict):
     id: str
     revision: str
@@ -74,6 +102,8 @@ class Result(TypedDict):
     searchable: NotRequired[list[Evidence]]
     filtered: list[Evidence]
     observed: NotRequired[list[Evidence]]
+    span: NotRequired[SpanInfo]
+    candidate_span: NotRequired[SpanInfo]
     stages: NotRequired[dict[str, int]]
 
 
@@ -226,7 +256,7 @@ def _result(
 def _trace(
     row: Result,
     catalog: _Catalog,
-    run: Mapping[str, Sequence[Reference]],
+    run: Run,
     name: str,
     limit: int | None = None,
 ) -> list[Evidence]:
@@ -235,6 +265,19 @@ def _trace(
     refs = run.get(key)
     if refs is None:
         raise ValueError(f"missing {name} results for {key!r}")
+    if isinstance(refs, RecordedSpan):
+        if refs.query_id != key or _time(refs.cutoff) != int(row["cutoff"]):
+            raise ValueError(f"{name} span query id or cutoff mismatch for {key!r}")
+        info = refs.info()
+        if name == "observed":
+            row["span"] = info
+        else:
+            if "span" in row and row["span"]["trace_id"] != info["trace_id"]:
+                raise ValueError(f"candidate and observed traces differ for {key!r}")
+            if "span" in row and row["span"]["span_id"] == info["span_id"]:
+                raise ValueError(f"candidate and observed spans must differ for {key!r}")
+            row["candidate_span"] = info
+        refs = refs.hits
     if isinstance(refs, (str, bytes)) or not isinstance(refs, Sequence):
         raise TypeError(f"expected a sequence of {name} hits")
     if limit is not None and len(refs) > limit:
@@ -295,9 +338,9 @@ def iter_replay(
     *,
     k: int = 5,
     batch_size: int = 128,
-    observed: Mapping[str, Sequence[Reference]] | None = None,
+    observed: Run | None = None,
     readiness: Iterable[Readiness] | None = None,
-    candidates: Mapping[str, Sequence[Reference]] | None = None,
+    candidates: Run | None = None,
 ) -> Iterator[Result]:
     """Yield query results in order. Exhaust the iterator to validate all inputs.
 
@@ -356,9 +399,9 @@ def replay(
     *,
     k: int = 5,
     batch_size: int = 128,
-    observed: Mapping[str, Sequence[Reference]] | None = None,
+    observed: Run | None = None,
     readiness: Iterable[Readiness] | None = None,
-    candidates: Mapping[str, Sequence[Reference]] | None = None,
+    candidates: Run | None = None,
     title: str = "Historical retrieval",
     versions: Mapping[str, str] | None = None,
     unix_seconds: bool = False,

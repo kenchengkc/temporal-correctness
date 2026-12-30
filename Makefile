@@ -24,6 +24,9 @@ smoke:
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	d=examples/retrieval; \
 	revision-replay "$$d/documents.jsonl" "$$d/queries.jsonl" -k 2 \
+	  --mlflow "$$d/traces.jsonl" --retriever retrieve --candidate-span search \
+	  --readiness "$$d/ready.jsonl" --min-searchable-recall 0.6 --html "$$work/traced.html"; \
+	revision-replay "$$d/documents.jsonl" "$$d/queries.jsonl" -k 2 \
 	  --run "$$d/run.jsonl" --min-recall 1 --html "$$work/report.html"; \
 	revision-archive build "$$d/documents.jsonl" "$$work/demo.ri" --dimension 2; \
 	revision-replay "$$work/demo.ri" "$$d/queries.jsonl" --archive --verify --batch-size 2 \
@@ -34,6 +37,7 @@ smoke:
 	python -m benchmarks.disk smoke --verify --repeats 1 --batches 16 64
 	python -m benchmarks.bounds smoke --repeats 1
 	python -m benchmarks.trace --check-rows
+	python -m benchmarks.trace --mlflow --check-rows
 	python -m examples.vintages --all-orders
 	python -m examples.vintages.snapshot --check
 	python -m benchmarks.compare smoke --repeats 1

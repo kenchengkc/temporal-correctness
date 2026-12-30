@@ -2,16 +2,78 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 import polars as pl
 
 from . import Unit, _check_unit
 from ._native import Native
+from .replay import Result, summarize_results
 
 _KEYS = ("entity", "event_id", "revision")
 _DATA = ("event_time", "available_at", "value", "deleted")
 _REQUIRED = _KEYS + _DATA
+
+
+def replay_frame(rows: Iterable[Result]) -> pl.DataFrame:
+    """One row per replayed query. Missing measurements are null, empty returns are zero.
+
+    Use with iter_replay or report["queries"]. Sum overlap and denominator
+    columns separately before dividing to compute recall across a group.
+    """
+    metrics = (
+        "as_of_hits",
+        "observed_hits",
+        "observed_overlap",
+        "observed_invalid",
+        "observed_unknown",
+        "pending_hits",
+        "missed_hits",
+        "dropped_hits",
+        "candidate_hits",
+        "candidate_invalid",
+        "searchable_hits",
+        "searchable_overlap",
+        "searchable_candidate_overlap",
+    )
+    schema = {
+        "query_id": pl.String,
+        "snapshot": pl.String,
+        "cutoff": pl.Int64,
+        "trace_id": pl.String,
+        "span_id": pl.String,
+        "duration_ns": pl.Int64,
+        "candidate_span_id": pl.String,
+        "candidate_duration_ns": pl.Int64,
+        "observed_future": pl.Int64,
+        **dict.fromkeys(metrics, pl.Int64),
+    }
+
+    def records() -> Iterator[dict[str, str | int | None]]:
+        for row in rows:
+            counts = summarize_results([row])
+            span = row.get("span")
+            pool = row.get("candidate_span")
+            source = span or pool
+            observed = row.get("observed")
+            yield {
+                "query_id": row["id"],
+                "snapshot": row["snapshot"],
+                "cutoff": int(row["cutoff"]),
+                "trace_id": source["trace_id"] if source else None,
+                "span_id": span["span_id"] if span else None,
+                "duration_ns": int(span["duration_ns"]) if span else None,
+                "candidate_span_id": pool["span_id"] if pool else None,
+                "candidate_duration_ns": int(pool["duration_ns"]) if pool else None,
+                "observed_future": (
+                    sum(hit["status"] == "future" for hit in observed)
+                    if observed is not None
+                    else None
+                ),
+                **{name: counts.get(name) for name in metrics},
+            }
+
+    return pl.DataFrame(records(), schema=schema)
 
 
 def _require(frame: pl.DataFrame, names: Iterable[str]) -> None:

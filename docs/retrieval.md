@@ -100,6 +100,10 @@ duplicate ID/revision pairs. A run can include multiple versions of one ID,
 but at most one can be visible. See the [working Faiss
 adapter](../examples/sklearn_history/FAISS.md).
 
+For [MLflow trace exports](mlflow.md), use `--mlflow traces.jsonl --retriever retrieve`
+in place of `--run`. The span inputs must identify each query and its original
+cutoff. Use `--candidate-span search` to read the matching candidate pools.
+
 ## Run it in CI
 
 The command writes counts as JSON to stdout. `--out` writes the full JSON
@@ -116,7 +120,7 @@ reports as sensitive when IDs or labels contain private information.
 | 1 | A recorded hit was invalid or a recall threshold failed |
 | 2 | Input, options or output paths were invalid, or a requested recall gate had no expected hits |
 
-All recall gates require `--run`. Invalid hits always fail, including
+All recall gates require `--run` or `--mlflow`. Invalid hits always fail, including
 unverifiable hits. Set one or more thresholds in [0, 1].
 
 | Flag | Fraction checked |
