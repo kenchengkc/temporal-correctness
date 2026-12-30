@@ -3,15 +3,46 @@
 [![Verify](https://github.com/kenchengkc/temporal-correctness/actions/workflows/verify.yml/badge.svg)](https://github.com/kenchengkc/temporal-correctness/actions/workflows/verify.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-006456)](LICENSE)
 
-**Which documents should your retriever have found when the question was asked?**
+**Find out why a search result went missing.**
 
-Revision Index replays a recorded search against two exact rankings.
-**Published** ranks the document versions current at query time.
-**Searchable** ranks only those whose embeddings were ready. The [Rust index](src/retrieval.rs)
-computes both in one pass. Use the [Python audit](python/revision_index/replay.py)
-or CLI to trace missing hits to indexing, candidate search or final selection.
+Revision Index replays logged queries against the document revisions
+current when each query ran. Use the [Python API](python/revision_index/replay.py)
+or `revision-replay` CLI to catch stale results, trace lost hits to a pipeline
+stage and fail CI when recall drops on a single release.
 
-[Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html) · [Audit a run](docs/retrieval.md) · [Contribute](CONTRIBUTING.md)
+The [Rust index](src/retrieval.rs) computes two exact rankings in one pass.
+**Published** ranks the current document versions. **Searchable** ranks
+only those whose embeddings were ready at query time.
+
+[Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html) · [Use your own logs](docs/retrieval.md#input-contract) · [Run in CI](docs/retrieval.md#run-it-in-ci) · [Contribute](CONTRIBUTING.md)
+
+## Diagnose three missing hits
+
+From the repository root, use a Python 3.11+ virtual environment with
+Rust 1.89+ available to build the extension. The [example](examples/retrieval)
+includes the vectors and logs.
+
+```sh
+python -m pip install .
+d=examples/retrieval
+revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --readiness "$d/ready.jsonl" --candidates "$d/candidates.jsonl" \
+  --run "$d/served.jsonl" --html diagnosis.html
+```
+
+Open `diagnosis.html`. The run recovered three of six published hits.
+Each query lost one hit for a different reason.
+
+| Query | Missing result | What happened |
+| --- | --- | --- |
+| `q1` | `note` revision 1 | Final selection dropped the note from the candidate list. |
+| `q2` | `faq` revision 1 | Candidate search missed a ready vector. |
+| `q3` | `guide` revision 2 | The query ran at tick 6, after publication at 4 and before embedding at 7. |
+
+Replace `--html diagnosis.html` with `--backfill plan.jsonl` to generate a
+[repair plan](docs/diagnosis.md). Only `guide` appears. To test a CI gate,
+replace the HTML option with `--min-recall 0.95`. The command exits 1
+because published recall is 50%.
 
 ## A delayed batch in Faiss
 
@@ -27,13 +58,6 @@ those embeddings recovered 143 of 150 exact hits, up from 115. We rebuilt
 the index after each repair. With each question held out in turn, the
 same budget recovered 134 hits. [Reproduce the experiment](examples/sklearn_history/FAISS.md).
 
-Could we choose the repairs before seeing the new questions? In a
-[six-release simulation](examples/sklearn_history/TRANSFER.md), prioritizing
-APIs from the previous release’s rankings beat random selection by 8.23
-percentage points when the same questions recurred. With questions from
-the target module held out, the edge fell to 0.75 points. Both estimates
-use 15 repairs per release and average over ties.
-
 Search quality can also change while published recall stays flat. On
 [VersionQA](examples/versionqa.md), 25 questions had five pending targets
 and five searchable alternatives. Raising Faiss HNSW `efSearch` from 5 to 10
@@ -41,26 +65,22 @@ improved searchable hits from **90 to 109 out of 125** on those questions.
 Published hits stayed at zero. Both measures compare document IDs and
 revisions with exact search. Neither measures answer quality.
 
-## Try three failures
+## Which embeddings should we restore first?
 
-From a checkout with Python 3.11+ and Rust 1.89+, install in a virtual
-environment. The example needs no model or API key.
+In a [six-release simulation](examples/sklearn_history/TRANSFER.md), prioritizing
+APIs from the previous release’s rankings beat random selection by 8.23
+percentage points when the same questions recurred. With questions from
+the target module held out, the edge fell to 0.75 points. Both estimates
+use 15 repairs per release and average over ties.
+
+Run the simulation and the [control for history size](examples/sklearn_history/SIZE_CONTROL.md)
+from the repository root with Python 3.11+. Both replay the saved rankings
+and queues offline without installation.
 
 ```sh
-python -m pip install .
-d=examples/retrieval
-revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
-  --readiness "$d/ready.jsonl" --candidates "$d/candidates.jsonl" \
-  --run "$d/served.jsonl" --html diagnosis.html
+python -m examples.sklearn_history.transfer
+python -m examples.sklearn_history.size_control
 ```
-
-Open `diagnosis.html`. The retriever recovered three of six published hits.
-Search missed one ready vector, and final selection dropped another. The
-embedding for revision 2 of `guide` arrived one tick after the last query.
-
-Replace `--html diagnosis.html` with `--backfill plan.jsonl` to see which
-miss a backfill could fix. Only `guide` appears in the plan.
-[How the diagnosis works](docs/diagnosis.md).
 
 ## Search in Python
 
