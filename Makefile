@@ -34,6 +34,10 @@ smoke:
 	revision-replay "$$d/documents.jsonl" "$$d/queries.jsonl" -k 2 \
 	  --run "$$d/run.jsonl" --min-recall 1 --html "$$work/report.html"; \
 	revision-archive build "$$d/documents.jsonl" "$$work/demo.ri" --dimension 2; \
+	revision-compare "$$work/demo.ri" "$$d/queries.jsonl" --archive --verify -k 2 \
+	  --baseline "$$d/served.jsonl" --challenger "$$d/challenger.jsonl" \
+	  --readiness "$$d/ready.jsonl" --max-recall-drop 0 --max-target-losses 1 \
+	  --html "$$work/comparison.html" --html-limit 2 --by-snapshot "$$work/groups.jsonl"; \
 	revision-replay "$$work/demo.ri" "$$d/queries.jsonl" --archive --verify --batch-size 2 \
 	  -k 2 --run "$$d/run.jsonl" --min-recall 1 --jsonl "$$work/rows.jsonl"
 	python -m checks.exhaustive_disk --slots 3 --group 73

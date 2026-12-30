@@ -19,6 +19,7 @@ Documentation = "https://github.com/kenchengkc/temporal-correctness/blob/main/do
 [project.scripts]
 revision-audit = "revision_index.audit:main"
 revision-replay = "revision_index.replay_cli:main"
+revision-compare = "revision_index.compare_cli:main"
 revision-archive = "revision_index.archive_cli:main"
 
 [project.optional-dependencies]

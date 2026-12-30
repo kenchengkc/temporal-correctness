@@ -302,10 +302,14 @@ def _batch(
     group: list[tuple[Query, bytes]],
     k: int,
     readiness: _ReadyTimes | None,
+    *,
+    include_latest: bool,
 ) -> Iterator[Result]:
     # One question may be asked at many snapshots. A query of the final
     # corpus only needs scoring once per distinct vector in this batch.
-    probes = dict.fromkeys((t, v) for q, v in group for t in (MAX_TICK, q.cutoff))
+    probes = dict.fromkeys((q.cutoff, v) for q, v in group)
+    if include_latest:
+        probes.update(dict.fromkeys((MAX_TICK, v) for _, v in group))
     ticks = [t for t, _ in probes]
     packed = [v for _, v in probes]
     matches: list[tuple[int, list[Hit], list[Hit] | None]]
@@ -327,30 +331,23 @@ def _batch(
             ]
     answers = dict(zip(probes, matches, strict=True))
     for q, vec in group:
-        _, latest, _ = answers[MAX_TICK, vec]
+        latest = answers[MAX_TICK, vec][1] if include_latest else []
         n, exact, searchable = answers[q.cutoff, vec]
         yield _result(q, latest, exact, searchable, n, k, catalog)
 
 
-def iter_replay(
+def _references(
     index: VectorIndex | DiskIndex,
     queries: Iterable[Query],
+    k: int,
+    batch_size: int,
+    readiness: Iterable[Readiness] | None,
     *,
-    k: int = 5,
-    batch_size: int = 128,
-    observed: Run | None = None,
-    readiness: Iterable[Readiness] | None = None,
-    candidates: Run | None = None,
-) -> Iterator[Result]:
-    """Yield query results in order. Exhaust the iterator to validate all inputs.
-
-    An on-disk temporary table tracks query ID uniqueness across batches.
-    The caller owns the observed mapping and any results it chooses to retain.
-    """
+    include_latest: bool,
+) -> Iterator[tuple[Result, _Catalog, _ReadyTimes | None]]:
+    """Build the exact rankings once for each query in the roster."""
     _integer(k, "k", 1, MAX_TICK)
     _integer(batch_size, "batch_size", 1, MAX_TICK)
-    if candidates is not None and observed is None:
-        raise ValueError("candidate results require an observed run")
     catalog = _Catalog(index)
     with closing(sqlite3.connect("")) as ledger:
         ledger.execute("PRAGMA cache_size=-2048")
@@ -371,26 +368,62 @@ def iter_replay(
                 )
 
         items = prepare()
-        n = 0
+        empty = True
         while group := list(islice(items, batch_size)):
-            n += len(group)
-            for row in _batch(index, catalog, group, k, ready):
-                if observed is not None:
-                    row["observed"] = _trace(row, catalog, observed, "observed", k)
-                if ready is not None or candidates is not None:
-                    pool = (
-                        None
-                        if candidates is None
-                        else _trace(row, catalog, candidates, "candidate")
-                    )
-                    _diagnose(row, ready, pool)
-                yield row
-        if n == 0:
+            empty = False
+            for row in _batch(index, catalog, group, k, ready, include_latest=include_latest):
+                yield row, catalog, ready
+        if empty:
             raise ValueError("expected at least one query")
-        if observed is not None and len(observed) != n:
-            raise ValueError("unexpected query id in observed run")
-        if candidates is not None and len(candidates) != n:
-            raise ValueError("unexpected query id in candidate run")
+
+
+def _attach_run(
+    row: Result,
+    catalog: _Catalog,
+    ready: _ReadyTimes | None,
+    observed: Run | None,
+    candidates: Run | None,
+    k: int,
+) -> None:
+    if observed is not None:
+        row["observed"] = _trace(row, catalog, observed, "observed", k)
+    if ready is not None or candidates is not None:
+        pool = None if candidates is None else _trace(row, catalog, candidates, "candidate")
+        _diagnose(row, ready, pool)
+
+
+def _check_coverage(n: int, observed: Run | None, candidates: Run | None) -> None:
+    if observed is not None and len(observed) != n:
+        raise ValueError("unexpected query id in observed run")
+    if candidates is not None and len(candidates) != n:
+        raise ValueError("unexpected query id in candidate run")
+
+
+def iter_replay(
+    index: VectorIndex | DiskIndex,
+    queries: Iterable[Query],
+    *,
+    k: int = 5,
+    batch_size: int = 128,
+    observed: Run | None = None,
+    readiness: Iterable[Readiness] | None = None,
+    candidates: Run | None = None,
+) -> Iterator[Result]:
+    """Yield query results in order. Exhaust the iterator to validate all inputs.
+
+    An on-disk temporary table tracks query ID uniqueness across batches.
+    The caller owns the observed mapping and any results it chooses to retain.
+    """
+    if candidates is not None and observed is None:
+        raise ValueError("candidate results require an observed run")
+    n = 0
+    for row, catalog, ready in _references(
+        index, queries, k, batch_size, readiness, include_latest=True
+    ):
+        _attach_run(row, catalog, ready, observed, candidates, k)
+        n += 1
+        yield row
+    _check_coverage(n, observed, candidates)
 
 
 def replay(
@@ -539,12 +572,16 @@ def _accumulate(totals: dict[str, int], q: Result) -> None:
 
 def render_html(report: Report) -> str:
     """Create one offline HTML file. Keep report data inert inside the script element."""
+    return _render(report, "report.html", "__REPORT_JSON__")
+
+
+def _render(report: object, filename: str, marker: str) -> str:
     raw = json.dumps(report, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     escaped = raw.replace("&", r"\u0026").replace("<", r"\u003c").replace(">", r"\u003e")
-    template = files("revision_index").joinpath("report.html").read_text(encoding="utf-8")
-    if template.count("__REPORT_JSON__") != 1:
+    template = files("revision_index").joinpath(filename).read_text(encoding="utf-8")
+    if template.count(marker) != 1:
         raise RuntimeError("invalid report template")
-    return template.replace("__REPORT_JSON__", escaped)
+    return template.replace(marker, escaped)
 
 
 def _labels(title: str, versions: Mapping[str, str] | None) -> dict[str, str]:

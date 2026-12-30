@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Retrieval comparison · Revision Index</title>
+<style>
+:root {
+  --ink: #162c29; --muted: #536560; --rule: #d7e0dc; --paper: #f6f6ef;
+  --mint: #e7f3ee; --teal: #006a58; --rust: #a4401b;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; color: var(--ink); background: var(--paper);
+  font: 1rem/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; font-variant-numeric: tabular-nums }
+main { width: min(1140px,93%); margin: auto; padding: 20px 0 44px; overflow-wrap: anywhere }
+h1,h2,h3,p,ol,ul { margin: 0 }
+h1 { font: 400 clamp(1.9rem,3.6vw,2.75rem)/1.1 Georgia,"Times New Roman",serif; letter-spacing: -.04em }
+h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
+code,#meta,#position { font: .875rem/1.5 var(--mono) }
+button,input,select { color: inherit; font: inherit; border: 1px solid #bccac4; border-radius: 6px;
+  padding: 6px 10px; min-height: 38px; background: white; min-width: 0 }
+button,summary { cursor: pointer; touch-action: manipulation }
+button:disabled { cursor: default; opacity: .4 }
+:focus-visible { outline: 3px solid #145bb4; outline-offset: 2px }
+button:hover:enabled,summary:hover { color: var(--teal); background: #eef5f1 }
+.bar,.line,.brand { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap }
+.bar { justify-content: space-between }
+.mast { padding-bottom: 14px; border-bottom: 1px solid var(--ink);
+  font: 600 .875rem/1.4 var(--mono); letter-spacing: .09em; text-transform: uppercase }
+.intro { padding: 25px 0 22px }
+.muted,details { color: var(--muted) }
+.loss { color: var(--rust) }
+.win { color: var(--teal) }
+.panel { border: 1px solid #ccd7d3; background: white; border-radius: 12px; margin-bottom: 20px }
+#decision { padding: 12px 22px; border-radius: 12px 12px 0 0; background: var(--mint);
+  color: var(--teal); font-size: .93rem }
+#decision.loss { color: var(--rust); background: #fff0e7 }
+#checks { flex: 1; min-width: min(210px,100%) }
+#metrics,.pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr) }
+.metric { padding: 19px 22px; min-width: 0 }
+.metric + .metric,.side + .side { border-left: 1px solid var(--rule) }
+.rates { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; margin: 10px 0; align-items: center }
+.rates > div { min-width: 0 }
+.rates strong { display: block; font-size: clamp(1.6rem,2.75vw,2.24rem); font-weight: 550;
+  letter-spacing: -.055em; line-height: 1.25 }
+.rates code { font-size: .81rem }
+.metric,.controls,.question,.side,.change,details,#slice { font-size: .875rem }
+.metric p + p { margin-top: 3px }
+.controls,.question,summary { padding: 14px 22px }
+.controls { border-bottom: 1px solid var(--rule) }
+.controls .line { gap: 6px }
+#filters { margin-top: 12px }
+#filters input,#filters select { flex: 1 1 170px; max-width: 100% }
+#filters #search { flex-grow: 1.8; background: #f9faf9 }
+#position { min-width: 8ch; text-align: center }
+#slice { padding: 8px 22px; color: var(--teal); background: var(--mint) }
+#empty { padding: 30px 22px }
+.question { background: #fbfcfa; padding-block: 17px }
+#query { font: 600 1.13rem/1.35 var(--mono); letter-spacing: -.025em }
+#context,#counts,#labels { margin-top: 6px }
+ol,ul { list-style: none; padding: 0 }
+.change { display: grid; grid-template-columns: 5em minmax(0,1.3fr) minmax(0,1fr); align-items: baseline;
+  gap: 4px 12px; padding: 10px 22px; border-top: 1px solid var(--rule) }
+.tag { font-weight: 550; background: var(--mint); color: var(--teal);
+  padding: 2px 7px; border-radius: 4px; width: fit-content }
+.tag.loss { background: #ffe5d5; color: var(--rust) }
+.pair,.side li,details { border-top: 1px solid var(--rule) }
+.side { min-width: 0 }
+.side header,.side li,.side p { padding: 12px 22px }
+.side header { background: #f6f9f7 }
+.side li { display: grid; grid-template-columns: 2ch minmax(0,1fr); gap: 5px 12px; align-items: baseline }
+.side li .line { grid-column: 2 }
+.side li.invalid { background: #fff8f4 }
+.target { color: #564098; font-weight: 550 }
+#traces code { color: var(--ink); user-select: all }
+summary { color: var(--ink); font-weight: 550 }
+details p { margin: 0 22px 10px; max-width: 90ch }
+details p:last-child { margin-bottom: 16px }
+#method { border: 0 }
+#method summary { padding: 0 0 10px }
+#method p { margin-left: 0 }
+@media (max-width: 900px) {
+  #metrics { grid-auto-flow: row }
+  .metric { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.5fr) minmax(0,1.25fr);
+    align-items: center; gap: 10px; padding: 14px 16px }
+  .metric + .metric { border: 0; border-top: 1px solid var(--rule) }
+  .rates { margin: 0 }
+}
+@media (max-width: 740px) {
+  .mast { font-size: .78rem }
+  .intro { padding: 17px 0 }
+  .metric { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) }
+  .metric h3 { grid-column: 1/-1 }
+  .rates { gap: 5px }
+  .controls,.question,summary,.side header,.side li,.side p,.change,#decision,#slice { padding-inline: 16px }
+  #filters input,#filters select { flex-basis: 100%; font-size: 1rem }
+  button,input,select { min-height: 44px }
+  #filters #search { flex-basis: 65% }
+  .change { grid-template-columns: 4.2em minmax(0,1fr) }
+  .change > span:last-child { grid-column: 2 }
+  .pair { display: block }
+  .side + .side { border: 0; border-top: 2px solid var(--rule) }
+  details p { margin-inline: 16px }
+}
+@media (max-width: 490px) {
+  .metric { display: block }
+  .rates { margin: 8px 0 }
+  .rates strong { font-size: 1.85rem }
+  .metric p { display: inline }
+  .metric p + p::before { content: " · " }
+  .controls .line { gap: 4px }
+  .controls h2 { font-size: .98rem }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="bar mast">
+    <div class="brand">
+      <svg width="29" height="25" viewBox="0 0 29 25" fill="none" stroke="#006a58" stroke-width="2.6" aria-hidden="true">
+        <path d="M1 20h8v-8h9V4h9"/><path d="M11 20h7v-8h9" opacity=".45"/>
+      </svg>Revision Index
+    </div>
+    <span class="muted">Retrieval comparison</span>
+  </header>
+  <noscript>Enable JavaScript to compare the results stored in this file.</noscript>
+  <div class="bar intro">
+    <h1 id="title"></h1>
+    <span id="meta" class="muted"></span>
+  </div>
+  <section class="panel" aria-label="Rollout checks across all queries">
+    <div id="decision" class="line">
+      <strong id="verdict"></strong>
+      <span id="checks"></span>
+      <span id="invalid"></span>
+    </div>
+    <div id="metrics"></div>
+  </section>
+  <section class="panel" aria-label="Explore paired results">
+    <div class="controls">
+      <div class="bar">
+        <h2>Query explorer</h2>
+        <div class="line">
+          <span id="position" aria-live="polite" aria-atomic="true"></span>
+          <button id="prev" type="button" aria-label="Previous query">←</button>
+          <button id="next" type="button" aria-label="Next query">→</button>
+        </div>
+      </div>
+      <p id="limited" hidden></p>
+      <div id="filters" class="line">
+        <select id="kind" aria-label="Filter by change"></select>
+        <select id="snapshot" aria-label="Filter by snapshot"><option value="">All snapshots</option></select>
+        <input id="exact" type="search" aria-label="Exact snapshot" placeholder="Exact snapshot" hidden>
+        <input id="search" type="search" aria-label="Find a query, document, trace or span" placeholder="Find a query or ID" autocomplete="off" spellcheck="false">
+        <button id="clear" type="button">Clear</button>
+      </div>
+    </div>
+    <p id="slice" hidden></p>
+    <p id="empty" hidden>No matching queries. Clear the filters or try another search.</p>
+    <div id="detail">
+      <div class="question">
+        <h3 id="query" aria-live="polite"></h3>
+        <p id="context" class="muted"></p>
+        <div id="counts" class="line"></div>
+        <p id="labels"></p>
+      </div>
+      <ul id="changes" aria-label="Exact revisions lost or gained"></ul>
+      <div class="pair">
+        <section class="side" aria-label="Baseline" id="baseline"></section>
+        <section class="side" aria-label="Challenger" id="challenger"></section>
+      </div>
+      <details id="traces">
+        <summary>Recorded traces and span durations</summary>
+        <div id="trace-list"></div>
+        <p>These durations come from the recorded spans. A replay may use simulated times.</p>
+      </details>
+    </div>
+  </section>
+  <details id="method">
+    <summary>How to read this comparison</summary>
+    <p>Both runs use the same queries and cutoffs. Published recall counts exact document and revision matches in the historical top k. Searchable recall limits the ranking to revisions whose embeddings were ready. Each rate divides total matches by total reference hits.</p>
+    <p>A query regresses when it recovers fewer reference hits. Equal counts can hide a swap. Lost revisions were returned only by the baseline, gained revisions only by the challenger. A dropped candidate reached the pool but disappeared before serving.</p>
+    <p>A target is a labeled document visible at the cutoff. Rank is the first valid target’s position in the original list. Invalid hits still occupy a position. Demotions and promotions count only queries with a target hit on both sides.</p>
+  </details>
+</main>
+<script type="application/json" id="comparison">__COMPARISON_JSON__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const report = JSON.parse($("comparison").textContent);
+const {queries,summary,failures} = report;
+const count = n => n.toLocaleString("en-US");
+const label = (n,one,many=one+"s") => count(n) + " " + (n === 1 ? one : many);
+const trend = (before,after) => after < before ? "loss" : after > before ? "win" : "";
+const ratings = [["published","Published"]];
+if (summary.searchable) ratings.push(["searchable","Searchable"]);
+function element(tag,text="",style="") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (style) node.className = style;
+  return node;
+}
+function percent(n,total) {
+  if (!total) return "—";
+  const value = (100*n/total).toFixed(1);
+  if (n && value === "0.0") return "<0.1%";
+  if (n < total && value === "100.0") return ">99.9%";
+  return value + "%";
+}
+
+$("title").textContent = report.title;
+document.title = report.title + " · Revision Index";
+$("meta").textContent = label(summary.queries,"query","queries") + " · k=" + count(report.k);
+const reasons = new Map([
+  ["challenger_invalid","Invalid challenger hits"], ["max_recall_drop","Published recall drop"],
+  ["max_searchable_drop","Searchable recall drop"], ["max_snapshot_drop","Snapshot recall drop"],
+  ["max_regressions","Published regressions"], ["max_target_losses","Target losses"],
+  ["max_target_demotions","Target demotions"], ["max_searchable_regressions","Searchable regressions"]
+]);
+$("decision").classList.toggle("loss",failures.length > 0);
+$("verdict").textContent = failures.length ? label(failures.length,"failed check") : "No failed checks";
+$("checks").textContent = failures.map(key => reasons.get(key) ?? key).join(" · ");
+$("checks").title = failures.join(", ");
+$("invalid").textContent = "Invalid hits · baseline " + count(summary.baseline_invalid) +
+  " · challenger " + count(summary.challenger_invalid);
+
+function metric(title,total,before,after,lines) {
+  const card = element("section","","metric");
+  const rates = element("div","","rates");
+  for (const [system,n] of [["Baseline",before],["Challenger",after]]) {
+    const cell = element("div");
+    if (system === "Challenger") rates.append(element("span","→","muted"));
+    cell.append(element("span",system,"muted"),element("strong",percent(n,total),
+      system === "Challenger" ? trend(before,after) : ""),
+      element("code",total ? count(n) + " / " + count(total) : "No reference hits","muted"));
+    rates.append(cell);
+  }
+  const movements = element("div");
+  for (const line of lines) movements.append(element("p",line));
+  card.append(element("h3",title),rates,movements);
+  $("metrics").append(card);
+}
+for (const [key,name] of ratings) {
+  const d = summary[key];
+  metric(name + " recall",d.targets,d.before,d.after,[
+    count(d.regressed_queries) + " regressed · " + count(d.improved_queries) + " improved",
+    label(d.lost,"revision") + " lost · " + count(d.gained) + " gained"
+  ]);
+}
+if (summary.eligible_queries) {
+  metric("Queries with a target hit",summary.eligible_queries,summary.target_hits_before,
+    summary.target_hits_after,[
+      count(summary.target_losses) + " lost · " + count(summary.target_gains) + " gained",
+      count(summary.target_demotions) + " demoted · " + count(summary.target_promotions) + " promoted"
+    ]);
+}
+
+const invalid = side => side.observed.some(h => h.status !== "visible");
+const targetLost = q => q.baseline.target_rank != null && q.challenger.target_rank == null;
+const targetDown = q => q.baseline.target_rank != null && q.challenger.target_rank > q.baseline.target_rank;
+const regressed = d => d.after < d.before;
+const swapped = d => d.before === d.after && d.lost.length > 0;
+const filters = [
+  ["All examples · losses first",() => true],
+  ["Published regressions",q => regressed(q.published)],
+  ["Searchable regressions",q => q.searchable && regressed(q.searchable)],
+  ["Target losses",targetLost],["Target demotions",targetDown],
+  ["Same count, changed hits",q => ratings.some(([key]) => swapped(q[key]))],
+  ["Invalid challenger hits",q => invalid(q.challenger)],
+  ["Invalid baseline hits",q => invalid(q.baseline)],
+  ["Invalid candidates",q => q.baseline.candidate_invalid || q.challenger.candidate_invalid],
+  ["Published improvements",q => q.published.after > q.published.before],
+  ["Searchable improvements",q => q.searchable && q.searchable.after > q.searchable.before],
+  ["Target gains",q => q.baseline.target_rank == null && q.challenger.target_rank != null],
+  ["Target promotions",q => q.challenger.target_rank != null && q.challenger.target_rank < q.baseline.target_rank]
+];
+for (const [i,[name,test]] of filters.entries()) {
+  const n = i ? queries.reduce((sum,q) => sum + Boolean(test(q)),0) : queries.length;
+  if (n || !i) $("kind").add(new Option(name + " (" + count(n) + ")",String(i)));
+}
+
+const limited = queries.length < summary.queries;
+if (limited) {
+  $("limited").hidden = false;
+  $("limited").textContent = "The summary covers all " + count(summary.queries) +
+    " queries. Filters and snapshot counts below cover only " + label(queries.length,"selected example") +
+    ", prioritizing invalid hits and losses.";
+}
+const snapshots = new Set();
+for (const q of queries) {
+  snapshots.add(q.snapshot);
+  if (snapshots.size > 250) break;
+}
+// Some logs use a distinct cutoff for every request. Avoid a select with millions of options.
+const large = snapshots.size > 250;
+$("snapshot").hidden = large || snapshots.size <= 1;
+$("exact").hidden = !large;
+if (!large) {
+  for (const name of snapshots) $("snapshot").add(new Option(name,name));
+}
+function matchesTerm(q,term) {
+  const contains = value => value.toLowerCase().includes(term);
+  if (contains(q.id) || contains(q.snapshot) || q.eligible.some(contains)) return true;
+  for (const side of [q.baseline,q.challenger]) {
+    if (side.observed.some(hit => contains(hit.id))) return true;
+    for (const span of [side.span,side.candidate_span]) {
+      if (span && (contains(span.trace_id) || contains(span.span_id))) return true;
+    }
+  }
+  return false;
+}
+
+function renderSide(name,title,side,eligible) {
+  const box = $(name);
+  const header = element("header","","bar");
+  header.append(element("h3",title),element("span",label(side.observed.length,"hit"),"muted"));
+  const list = element("ol");
+  side.observed.forEach((hit,i) => {
+    const visible = hit.status === "visible";
+    const row = element("li","",visible ? "" : "invalid");
+    const meta = element("div","","line muted");
+    meta.append(element("span",hit.status,visible ? "tag" : "tag loss"),
+      element("span","Revision " + hit.revision));
+    if (visible && eligible.has(hit.id)) meta.append(element("b","Target","target"));
+    row.append(element("code",String(i+1).padStart(2,"0"),"muted"),element("code",hit.id),meta);
+    list.append(row);
+  });
+  box.replaceChildren(header,list);
+  if (!side.observed.length) box.append(element("p","No hits returned.","muted"));
+  if (side.candidate_invalid) box.append(element("p",label(side.candidate_invalid,"invalid candidate"),"loss"));
+  for (const [role,span] of [["Retriever",side.span],["Candidates",side.candidate_span]]) {
+    if (!span) continue;
+    const line = element("p",title + " · " + role + " · trace ");
+    line.append(element("code",span.trace_id)," · span ",element("code",span.span_id),
+      " · " + count(BigInt(span.duration_ns)) + " ns");
+    $("trace-list").append(line);
+  }
+}
+function renderChanges(q) {
+  $("changes").replaceChildren();
+  for (const direction of ["lost","gained"]) {
+    const unique = new Map();
+    for (const [key,name] of ratings) {
+      for (const hit of q[key][direction]) {
+        const id = JSON.stringify([hit.id,hit.revision]);
+        if (!unique.has(id)) unique.set(id,{hit,axes:[]});
+        unique.get(id).axes.push(name.toLowerCase());
+      }
+    }
+    for (const {hit,axes} of unique.values()) {
+      const lost = direction === "lost";
+      const row = element("li","","change");
+      const who = lost ? "Challenger" : "Baseline";
+      let why = "did not return it";
+      if (hit.outcome === "dropped") why = "dropped candidate #" + hit.candidate_rank;
+      if (hit.outcome === "missed" && "candidate_rank" in hit) why = "had no matching candidate";
+      row.append(element("span",lost ? "Lost" : "Gained",lost ? "tag loss" : "tag"),
+        element("code",hit.id + " #" + hit.revision),
+        element("span",who + " " + why + " · " + axes.join(" + "),"muted"));
+      $("changes").append(row);
+    }
+  }
+}
+let matches, index;
+function render() {
+  const q = matches[index];
+  $("position").textContent = q ? count(index+1) + " / " + count(matches.length) : "0 matches";
+  $("prev").disabled = $("next").disabled = matches.length < 2;
+  $("detail").hidden = !q;
+  $("empty").hidden = !!q;
+  if (!q) return;
+  $("query").textContent = q.id;
+  $("context").textContent = "Snapshot " + q.snapshot + " · cutoff " + q.cutoff;
+  $("counts").replaceChildren();
+  for (const [key,name] of ratings) {
+    const d = q[key];
+    const hits = n => count(n) + "/" + count(d.targets);
+    $("counts").append(element("b",name + (d.targets ? " " + hits(d.before) + " → " + hits(d.after)
+      : " · no reference hits"),trend(d.before,d.after)));
+  }
+  if (q.eligible.length) {
+    const rank = n => n == null ? "miss" : "#" + count(n);
+    const a = q.baseline.target_rank, b = q.challenger.target_rank;
+    $("counts").append(element("b","First target " + rank(a) + " → " + rank(b),
+      trend(b ?? Infinity,a ?? Infinity)));
+  }
+  $("labels").hidden = !q.eligible.length;
+  $("labels").textContent = "Eligible targets · " + q.eligible.join(" · ");
+  renderChanges(q);
+  $("trace-list").replaceChildren();
+  const eligible = new Set(q.eligible);
+  renderSide("baseline","Baseline",q.baseline,eligible);
+  renderSide("challenger","Challenger",q.challenger,eligible);
+  $("traces").hidden = !$("trace-list").childElementCount;
+}
+function filter() {
+  const name = large ? $("exact").value : $("snapshot").value;
+  const term = $("search").value.trim().toLowerCase();
+  const test = filters[Number($("kind").value)][1];
+  const group = {before:0,after:0,targets:0};
+  let found = false;
+  matches = queries.filter(q => {
+    if (name) {
+      if (name !== q.snapshot) return false;
+      found = true;
+      for (const key of ["before","after","targets"]) group[key] += q.published[key];
+    }
+    return test(q) && (!term || matchesTerm(q,term));
+  });
+  $("slice").hidden = !found;
+  if (found) {
+    const hits = n => count(n) + "/" + count(group.targets);
+    $("slice").textContent = "Snapshot " + name + (limited ? " · published in selected examples " : " · published across all its queries ") +
+      (group.targets ? hits(group.before) + " → " + hits(group.after) : "· no reference hits");
+  }
+  $("clear").disabled = !name && !term && $("kind").value === "0";
+  index = 0;
+  render();
+}
+$("prev").onclick = () => { index = (index + matches.length - 1) % matches.length; render(); };
+$("next").onclick = () => { index = (index + 1) % matches.length; render(); };
+$("kind").onchange = $("snapshot").onchange = $("exact").oninput = $("search").oninput = filter;
+$("clear").onclick = () => {
+  $("exact").value = $("search").value = $("snapshot").value = "";
+  $("kind").value = "0";
+  filter();
+  $("search").focus();
+};
+filter();
+</script>
+</body>
+</html>
