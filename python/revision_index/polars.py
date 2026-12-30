@@ -8,11 +8,30 @@ import polars as pl
 
 from . import Unit, _check_unit
 from ._native import Native
-from .replay import Result, summarize_results
+from .compare import Change
+from .replay import Result, SpanInfo, summarize_results
 
 _KEYS = ("entity", "event_id", "revision")
 _DATA = ("event_time", "available_at", "value", "deleted")
 _REQUIRED = _KEYS + _DATA
+_SPAN_SCHEMA = {
+    "trace_id": pl.String,
+    "span_id": pl.String,
+    "duration_ns": pl.Int64,
+    "candidate_span_id": pl.String,
+    "candidate_duration_ns": pl.Int64,
+}
+
+
+def _span_fields(span: SpanInfo | None, pool: SpanInfo | None) -> dict[str, str | int | None]:
+    source = span or pool
+    return {
+        "trace_id": source["trace_id"] if source else None,
+        "span_id": span["span_id"] if span else None,
+        "duration_ns": int(span["duration_ns"]) if span else None,
+        "candidate_span_id": pool["span_id"] if pool else None,
+        "candidate_duration_ns": int(pool["duration_ns"]) if pool else None,
+    }
 
 
 def replay_frame(rows: Iterable[Result]) -> pl.DataFrame:
@@ -40,11 +59,7 @@ def replay_frame(rows: Iterable[Result]) -> pl.DataFrame:
         "query_id": pl.String,
         "snapshot": pl.String,
         "cutoff": pl.Int64,
-        "trace_id": pl.String,
-        "span_id": pl.String,
-        "duration_ns": pl.Int64,
-        "candidate_span_id": pl.String,
-        "candidate_duration_ns": pl.Int64,
+        **_SPAN_SCHEMA,
         "observed_future": pl.Int64,
         **dict.fromkeys(metrics, pl.Int64),
     }
@@ -52,19 +67,12 @@ def replay_frame(rows: Iterable[Result]) -> pl.DataFrame:
     def records() -> Iterator[dict[str, str | int | None]]:
         for row in rows:
             counts = summarize_results([row])
-            span = row.get("span")
-            pool = row.get("candidate_span")
-            source = span or pool
             observed = row.get("observed")
             yield {
                 "query_id": row["id"],
                 "snapshot": row["snapshot"],
                 "cutoff": int(row["cutoff"]),
-                "trace_id": source["trace_id"] if source else None,
-                "span_id": span["span_id"] if span else None,
-                "duration_ns": int(span["duration_ns"]) if span else None,
-                "candidate_span_id": pool["span_id"] if pool else None,
-                "candidate_duration_ns": int(pool["duration_ns"]) if pool else None,
+                **_span_fields(row.get("span"), row.get("candidate_span")),
                 "observed_future": (
                     sum(hit["status"] == "future" for hit in observed)
                     if observed is not None
@@ -72,6 +80,59 @@ def replay_frame(rows: Iterable[Result]) -> pl.DataFrame:
                 ),
                 **{name: counts.get(name) for name in metrics},
             }
+
+    return pl.DataFrame(records(), schema=schema)
+
+
+def comparison_frame(rows: Iterable[Change]) -> pl.DataFrame:
+    """One row per paired query for cohort, quality and span timing analysis.
+
+    Durations are integer nanoseconds. A null rank means no valid target was
+    returned. Check eligible_targets to distinguish a miss from an unlabeled query.
+    """
+    schema = {
+        "query_id": pl.String,
+        "snapshot": pl.String,
+        "cutoff": pl.Int64,
+        "eligible_targets": pl.Int64,
+    }
+    for name in ("baseline", "challenger"):
+        schema.update({f"{name}_{field}": dtype for field, dtype in _SPAN_SCHEMA.items()})
+        schema[f"{name}_target_rank"] = pl.Int64
+        schema[f"{name}_invalid"] = pl.Int64
+    metrics = ("targets", "before", "after", "lost", "gained")
+    for name in ("published", "searchable"):
+        schema.update({f"{name}_{field}": pl.Int64 for field in metrics})
+
+    def records() -> Iterator[dict[str, str | int | None]]:
+        for row in rows:
+            record: dict[str, str | int | None] = {
+                "query_id": row["id"],
+                "snapshot": row["snapshot"],
+                "cutoff": int(row["cutoff"]),
+                "eligible_targets": len(row["eligible"]),
+            }
+            for name, side in (
+                ("baseline", row["baseline"]),
+                ("challenger", row["challenger"]),
+            ):
+                fields = _span_fields(side.get("span"), side.get("candidate_span"))
+                record.update({f"{name}_{key}": value for key, value in fields.items()})
+                record[f"{name}_target_rank"] = side["target_rank"]
+                record[f"{name}_invalid"] = sum(
+                    h["status"] != "visible" for h in side["observed"]
+                )
+            for name, delta in (
+                ("published", row["published"]),
+                ("searchable", row.get("searchable")),
+            ):
+                if delta is not None:
+                    record[f"{name}_targets"] = delta["targets"]
+                    record[f"{name}_before"] = delta["before"]
+                    record[f"{name}_after"] = delta["after"]
+                    record[f"{name}_lost"] = len(delta["lost"])
+                    record[f"{name}_gained"] = len(delta["gained"])
+            yield record
 
     return pl.DataFrame(records(), schema=schema)
 

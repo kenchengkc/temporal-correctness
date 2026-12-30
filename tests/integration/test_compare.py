@@ -263,6 +263,10 @@ def test_limited_html_keeps_late_losses_and_whole_panel_counts(tmp_path: Path) -
         1,
         "--title",
         title,
+        "--by-snapshot",
+        tmp_path / "groups",
+        "--max-snapshot-drop",
+        0,
         "--max-target-losses",
         0,
         "--jsonl",
@@ -276,6 +280,8 @@ def test_limited_html_keeps_late_losses_and_whole_panel_counts(tmp_path: Path) -
     assert found
     embedded = json.loads(found[1])
     assert embedded["title"] == title
+    assert embedded["failed_snapshots"] == {"count": 1, "examples": ["en"]}
+    assert embedded["limits"] == {"max_target_losses": "0", "max_snapshot_drop": "0"}
     assert [r["id"] for r in embedded["queries"]] == ["a"]
     assert embedded["summary"]["queries"] == 2
     assert dict(**embedded["summary"], failures=embedded["failures"]) == json.loads(

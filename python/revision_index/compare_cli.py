@@ -110,22 +110,28 @@ def _snapshots(db: sqlite3.Connection, rows: Iterable[Change]) -> Iterator[Chang
     flush()
 
 
-def _save_snapshots(db: sqlite3.Connection, path: Path, maximum: Decimal | None) -> bool:
-    any_failed = False
+def _save_snapshots(
+    db: sqlite3.Connection, path: Path, maximum: Decimal | None
+) -> tuple[int, list[str]]:
+    count = 0
+    examples: list[str] = []
     with path.open("x", encoding="utf-8") as stream:
         for label, raw in db.execute("SELECT label, data FROM slices ORDER BY label"):
             total: Comparison = json.loads(raw)
             failed = maximum is not None and _exceeds_drop(
                 total["published"], maximum, f"snapshot {label!r}"
             )
-            any_failed |= failed
+            if failed:
+                count += 1
+                if len(examples) < 5:
+                    examples.append(label)
             print(
                 json.dumps(
                     dict(snapshot=label, failed=failed, **total), separators=(",", ":")
                 ),
                 file=stream,
             )
-    return any_failed
+    return count, examples
 
 
 def _priority(row: Change) -> int:
@@ -200,13 +206,27 @@ def _run(args: argparse.Namespace) -> int:
         else:
             total = summarize_changes(changes)
         failures = _failures(total, args)
-        if args.by_snapshot and _save_snapshots(
-            db, staged[args.by_snapshot], args.max_snapshot_drop
-        ):
-            failures.append("max_snapshot_drop")
+        count = 0
+        examples: list[str] = []
+        if args.by_snapshot:
+            count, examples = _save_snapshots(
+                db, staged[args.by_snapshot], args.max_snapshot_drop
+            )
+            if count:
+                failures.append("max_snapshot_drop")
         if args.html:
             report = dict(
-                title=args.title, k=args.k, summary=total, failures=failures, queries=detail
+                title=args.title,
+                k=args.k,
+                summary=total,
+                failures=failures,
+                queries=detail,
+                limits={
+                    name: str(value)
+                    for name, value in vars(args).items()
+                    if name.startswith("max_") and value is not None
+                },
+                failed_snapshots={"count": count, "examples": examples},
             )
             html = _render(report, "compare.html", "__COMPARISON_JSON__")
             staged[args.html].write_text(html, encoding="utf-8")

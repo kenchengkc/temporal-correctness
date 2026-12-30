@@ -1,15 +1,60 @@
 """Compare query-level Polars metrics with the replay counts and source evidence."""
 
+import gzip
 import json
 from pathlib import Path
 
 import polars as pl
+from revision_index.compare import iter_compare
 from revision_index.mlflow import open_run
-from revision_index.polars import replay_frame
+from revision_index.polars import comparison_frame, replay_frame
 from revision_index.replay import Query, Readiness, Reference, iter_replay, replay, summarize
 from revision_index.retrieval import MAX_TICK, MIN_TICK, Document, VectorIndex
 
 DEMO = Path(__file__).resolve().parents[2] / "examples" / "retrieval"
+
+
+def test_paired_frame_preserves_distinct_trace_ids_and_recovers_release_losses() -> None:
+    path = DEMO.parent / "sklearn_history" / "rollout.json.gz"
+    rows = json.loads(gzip.decompress(path.read_bytes()))["queries"]
+    frame = comparison_frame(iter(rows))
+    assert frame["query_id"].n_unique() == 210
+    assert not (frame["baseline_trace_id"] == frame["challenger_trace_id"]).any()
+    assert frame["baseline_duration_ns"].unique().to_list() == [1_000_000]
+    assert frame["challenger_candidate_duration_ns"].null_count() == 210
+    lost = frame.filter(
+        pl.col("baseline_target_rank").is_not_null()
+        & pl.col("challenger_target_rank").is_null()
+    )
+    assert lost["baseline_target_rank"].to_list() == [1, 1, 1]
+    worse = (
+        frame.group_by("snapshot")
+        .agg(pl.col("published_before", "published_after").sum())
+        .filter(pl.col("published_after") < pl.col("published_before"))
+        .sort("snapshot")
+    )
+    assert worse.rows() == [("1.1.3", 145, 140), ("1.7.2", 114, 111)]
+
+
+def test_paired_frame_distinguishes_empty_from_unknown_measurements() -> None:
+    empty = comparison_frame([])
+    index = VectorIndex([Document("a", 1, MAX_TICK, [1])], dimension=1)
+    frame = comparison_frame(
+        iter_compare(
+            index, [Query("q", MIN_TICK, [1])], baseline={"q": []}, challenger={"q": []}
+        )
+    )
+    assert empty.schema == frame.schema and empty.height == 0
+    assert frame.select(
+        "cutoff",
+        "published_targets",
+        "published_before",
+        "searchable_before",
+        "baseline_target_rank",
+        "challenger_duration_ns",
+    ).row(0) == (MIN_TICK, 0, 0, None, None, None)
+    assert frame.schema["challenger_duration_ns"] == pl.Int64
+    assert frame.schema["baseline_trace_id"] == pl.String
 
 
 def test_trace_diagnosis_by_query() -> None:

@@ -54,6 +54,10 @@ button:hover:enabled,summary:hover { color: var(--teal); background: #eef5f1 }
 .controls { border-bottom: 1px solid var(--rule) }
 .controls .line { gap: 6px }
 #filters { margin-top: 12px }
+#failed { margin-top: 8px }
+#failed button { color: var(--rust); font-weight: 600; text-decoration: underline;
+  text-underline-offset: 3px; background: none; border: 0; padding: 3px 6px; min-height: 32px }
+#failed button:hover { background: #fff0e7 }
 #filters input,#filters select { flex: 1 1 170px; max-width: 100% }
 #filters #search { flex-grow: 1.8; background: #f9faf9 }
 #position { min-width: 8ch; text-align: center }
@@ -151,6 +155,7 @@ details p:last-child { margin-bottom: 16px }
         </div>
       </div>
       <p id="limited" hidden></p>
+      <div id="failed" class="line" hidden></div>
       <div id="filters" class="line">
         <select id="kind" aria-label="Filter by change"></select>
         <select id="snapshot" aria-label="Filter by snapshot"><option value="">All snapshots</option></select>
@@ -182,6 +187,7 @@ details p:last-child { margin-bottom: 16px }
   </section>
   <details id="method">
     <summary>How to read this comparison</summary>
+    <p id="limits"></p>
     <p>Both runs use the same queries and cutoffs. Published recall counts exact document and revision matches in the historical top k. Searchable recall limits the ranking to revisions whose embeddings were ready. Each rate divides total matches by total reference hits.</p>
     <p>A query regresses when it recovers fewer reference hits. Equal counts can hide a swap. Lost revisions were returned only by the baseline, gained revisions only by the challenger. A dropped candidate reached the pool but disappeared before serving.</p>
     <p>A target is a labeled document visible at the cutoff. Rank is the first valid target’s position in the original list. Invalid hits still occupy a position. Demotions and promotions count only queries with a target hit on both sides.</p>
@@ -225,6 +231,10 @@ $("decision").classList.toggle("loss",failures.length > 0);
 $("verdict").textContent = failures.length ? label(failures.length,"failed check") : "No failed checks";
 $("checks").textContent = failures.map(key => reasons.get(key) ?? key).join(" · ");
 $("checks").title = failures.join(", ");
+const rules = Object.entries(report.limits).map(([name,value]) =>
+  (reasons.get(name) ?? name) + " ≤ " + value
+);
+$("limits").textContent = ["Invalid challenger hits = 0", ...rules].join(" · ");
 $("invalid").textContent = "Invalid hits · baseline " + count(summary.baseline_invalid) +
   " · challenger " + count(summary.challenger_invalid);
 
@@ -286,8 +296,8 @@ for (const [i,[name,test]] of filters.entries()) {
 const limited = queries.length < summary.queries;
 if (limited) {
   $("limited").hidden = false;
-  $("limited").textContent = "The summary covers all " + count(summary.queries) +
-    " queries. Filters and snapshot counts below cover only " + label(queries.length,"selected example") +
+  $("limited").textContent = "The summary and failed checks cover all " + count(summary.queries) +
+    " queries. Filters and the selected snapshot’s hit totals cover only " + label(queries.length,"selected example") +
     ", prioritizing invalid hits and losses.";
 }
 const snapshots = new Set();
@@ -301,6 +311,29 @@ $("snapshot").hidden = large || snapshots.size <= 1;
 $("exact").hidden = !large;
 if (!large) {
   for (const name of snapshots) $("snapshot").add(new Option(name,name));
+}
+const failed = report.failed_snapshots;
+if (failed.count) {
+  const box = $("failed");
+  box.hidden = false;
+  box.append(element("strong",label(failed.count,"failed snapshot"),"loss"));
+  for (const name of failed.examples) {
+    if (limited && !queries.some(q => q.snapshot === name)) {
+      box.append(element("span",name + " (outside selection)"));
+      continue;
+    }
+    const button = element("button",name);
+    button.onclick = () => {
+      $("search").value = "";
+      $("kind").value = "0";
+      $(large ? "exact" : "snapshot").value = name;
+      filter();
+    };
+    box.append(button);
+  }
+  if (failed.count > failed.examples.length) {
+    box.append(element("span","+" + count(failed.count - failed.examples.length) + " more in snapshot JSONL"));
+  }
 }
 function matchesTerm(q,term) {
   const contains = value => value.toLowerCase().includes(term);
