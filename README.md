@@ -47,10 +47,33 @@ Replace `--html diagnosis.html` with `--backfill plan.jsonl` to generate a
 replace the HTML option with `--min-recall 0.95`. The command exits 1
 because published recall is 50%.
 
+## Compare two retrievers before rollout
+
+On 210 questions, changing Faiss indexes improved published overlap from
+981 to 983 hits. It also lost the first labeled result on three releases.
+[Inspect those queries](https://kenchengkc.github.io/temporal-correctness/rollout.html)
+or [reproduce the study](examples/sklearn_history/ROLLOUT.md).
+
+Try the same check on the small fixture. Both runs recover three of six
+published hits. The challenger gains the note on `q1` and loses it on
+`q2`, so the command exits 1 and writes the evidence.
+
+```sh
+d=examples/retrieval
+revision-compare "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --baseline "$d/served.jsonl" --challenger "$d/challenger.jsonl" \
+  --readiness "$d/ready.jsonl" --max-recall-drop 0 --max-target-losses 0 \
+  --html review.html
+```
+
+[Set rollout limits, export per-query changes or cap the report size](docs/compare.md).
+In a [million-query benchmark](benchmarks/rollout.md), both synthetic
+runs scored 99%. The paired check caught all 10,000 lost targets.
+
 ### Start from MLflow
 
 Already logging retrieval spans? Replace the `--run` and `--candidates`
-options above with `--mlflow "$d/traces.jsonl" --retriever retrieve --candidate-span search`.
+options in the first `revision-replay` example with `--mlflow "$d/traces.jsonl" --retriever retrieve --candidate-span search`.
 Search the offline report by trace ID to find the query and both calls.
 The reader works without a tracking server or the MLflow package.
 

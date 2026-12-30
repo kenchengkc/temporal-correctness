@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from revision_index.compare import summarize_changes
 
 from examples.sklearn_history.report import load_report
 from pages.build import build, embedded, facts
@@ -92,8 +93,58 @@ def test_built_site_is_linked_and_labeled(site: Path) -> None:
     assert "{{" not in home
     demo = (ROOT / "docs/replay.html").read_text(encoding="utf-8")
     assert embedded(home, "releases") == embedded(demo, "snapshot")
-    for page in ("gdp.html", "filings.html", "faiss.html"):
+    for page in ("gdp.html", "filings.html", "faiss.html", "rollout.html"):
         assert f'href="{page}"' in home
+
+
+def test_rollout_against_saved_exact_rankings(site: Path) -> None:
+    report = embedded((site / "rollout.html").read_text(), "comparison")
+    queries = report["queries"]
+    summary = summarize_changes(queries)
+    assert report["summary"] == summary
+    assert report["failed_snapshots"] == {"count": 2, "examples": ["1.1.3", "1.7.2"]}
+    assert report["failures"] == [
+        "max_searchable_drop",
+        "max_target_losses",
+        "max_snapshot_drop",
+    ]
+    assert (summary["published"]["before"], summary["published"]["after"]) == (981, 983)
+    assert (summary["searchable"]["before"], summary["searchable"]["after"]) == (1015, 1013)
+    expected = {q["id"]: q for q in load_report()["queries"]}
+    traces = set()
+    losses = set()
+    for row in queries:
+        q = expected.pop(row["id"])
+        assert all(row[k] == q[k] for k in ("cutoff", "snapshot", "eligible"))
+        returned = []
+        for name in ("baseline", "challenger"):
+            side = row[name]
+            traces.add(side["span"]["trace_id"])
+            assert side["span"]["duration_ns"] == "1000000"
+            assert all(h["status"] == "visible" for h in side["observed"])
+            ranks = [
+                i for i, hit in enumerate(side["observed"], 1) if hit["id"] in q["eligible"]
+            ]
+            assert side["target_rank"] == min(ranks, default=None)
+            returned.append({(h["id"], h["revision"]) for h in side["observed"]})
+        before, after = returned
+        if row["baseline"]["target_rank"] and not row["challenger"]["target_rank"]:
+            assert row["baseline"]["target_rank"] == 1
+            losses.add(row["id"])
+        for field, exact in (("published", q["as_of"]), ("searchable", q["searchable"])):
+            targets = {(h["id"], h["revision"]) for h in exact}
+            delta = row[field]
+            assert delta["targets"] == len(targets) == 5
+            assert delta["before"] == len(targets & before)
+            assert delta["after"] == len(targets & after)
+            assert {(h["id"], h["revision"]) for h in delta["lost"]} == targets & (
+                before - after
+            )
+            assert {(h["id"], h["revision"]) for h in delta["gained"]} == targets & (
+                after - before
+            )
+    assert not expected and len(traces) == 420
+    assert losses == {"local-anomalies@" + v for v in ["1.1.3", "1.5.2", "1.6.1"]}
 
 
 @pytest.mark.parametrize(

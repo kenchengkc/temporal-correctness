@@ -1,6 +1,7 @@
 """Build the static site. Every number on the home page comes from a demo or saved run."""
 
 import argparse
+import gzip
 import json
 import re
 from datetime import UTC, datetime
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from revision_index.replay import Evidence, Result, backfill, render_html, summarize
+from revision_index.replay import Evidence, Result, _render, backfill, render_html, summarize
 
 from examples.sklearn_history.report import load_report
 
@@ -30,6 +31,7 @@ PAGES = {
     "gdp.html": "GDP in hindsight",
     "filings.html": "Two filings, 121 seconds apart",
     "faiss.html": "Search that looks perfect",
+    "rollout.html": "Compare two retrievers",
 }
 
 STUDY_NOTE = """<p style="max-width:76ch;margin:0 0 20px">
@@ -39,6 +41,14 @@ We asked Faiss {faiss_questions} questions at each of seven scikit-learn release
 {faiss_repairs} to restore the most useful ones.
 <a style="color:inherit" href="https://github.com/kenchengkc/temporal-correctness/blob/main/examples/sklearn_history/FAISS.md">How
 the experiment works</a></p>
+"""
+
+ROLLOUT_NOTE = """<p style="max-width:80ch;margin:0 0 20px">
+Both indexes searched the same seven releases. The challenger found more published matches
+overall, yet lost the first result for the local anomalies question on three releases.
+Use the target losses filter to inspect all three. These are real Faiss rankings with
+simulated MLflow trace IDs and times.
+<a style="color:inherit" href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/compare.md">Run this check</a></p>
 """
 
 
@@ -201,6 +211,13 @@ def build(output: Path) -> None:
         render_html(load_report()),
         '<section class="panel overview"',
         STUDY_NOTE.format_map(values) + '<section class="panel overview"',
+    )
+    with gzip.open(ROOT / "examples/sklearn_history/rollout.json.gz", "rt") as stream:
+        rollout = _render(json.load(stream), "compare.html", "__COMPARISON_JSON__")
+    demos["rollout.html"] = replace_once(
+        rollout,
+        '<section class="panel" aria-label="Rollout',
+        ROLLOUT_NOTE + '<section class="panel" aria-label="Rollout',
     )
 
     output.mkdir(parents=True, exist_ok=True)

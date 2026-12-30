@@ -28,6 +28,7 @@ run `maturin develop --locked` to refresh just the extension.
 | Disk search | [Scanner](src/scan.rs) · [Archive](python/revision_index/disk.py) | `python -m pytest -q tests/integration/test_disk_oracle.py` |
 | Backfill plans | [Stage checks](python/revision_index/_stages.py) | `python -m pytest -q tests/integration/test_diagnosis.py` |
 | Replay and reports | [Replay](python/revision_index/replay.py) · [Viewer](python/revision_index/report.html) | `python -m pytest -q tests/integration/test_report_snapshot.py` |
+| Paired retrieval | [Comparison](python/revision_index/compare.py) · [Rollout checks](docs/compare.md) | `python -m pytest -q tests/integration/test_compare*.py` |
 | Feature joins | [History](src/history.rs) · [Reference](python/temporal_correctness) | `cargo test --locked --test index` |
 | Python bindings | [PyO3](bindings/src) · [Package](python/revision_index) | `python -m pytest -q tests/integration/test_adapter.py` |
 

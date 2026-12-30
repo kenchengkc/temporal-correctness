@@ -5,6 +5,9 @@ answers cite `guide`. Was the second revision available the first time?
 You need the **query instance, historical cutoff and returned revision**.
 The question text and the time the evaluation was logged can both mislead.
 
+For a live tracking server, [export a finished run](https://github.com/kenchengkc/mlflow-trace-archive-bench/blob/main/results/retrieval/export.md).
+To test a rollout, [compare two runs on one roster](compare.md#start-from-mlflow).
+
 ## Find a missing result
 
 From a checkout with Python 3.11+ and Rust 1.89+, run the following
