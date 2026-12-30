@@ -136,6 +136,11 @@ denominator means recall is undefined.
 
 ## Check a real Faiss replay
 
+[Explore the 210 archived calls](https://kenchengkc.github.io/mlflow-trace-archive-bench/retrieval/).
+Select **1.7.2** and expand **MLflow trace** under a question to see
+the archived span. Switch to **Searchable** to see which replacements
+were available.
+
 The [saved study](../examples/sklearn_history/FAISS.md) contains 30 prompts
 at seven scikit-learn releases. We logged the 210 recorded rankings with
 MLflow, archived them from PostgreSQL and read them back. The benchmark

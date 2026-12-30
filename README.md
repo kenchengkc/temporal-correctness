@@ -14,7 +14,7 @@ The [Rust index](src/retrieval.rs) computes two exact rankings in one pass.
 **Published** ranks the current document versions. **Searchable** ranks
 only those whose embeddings were ready at query time.
 
-[Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html) · [Use your own logs](docs/retrieval.md#input-contract) · [Run in CI](docs/retrieval.md#run-it-in-ci) · [Contribute](CONTRIBUTING.md)
+[Explore 210 archived queries](https://kenchengkc.github.io/mlflow-trace-archive-bench/retrieval/) · [Use your own logs](docs/retrieval.md#input-contract) · [Run in CI](docs/retrieval.md#run-it-in-ci) · [Contribute](CONTRIBUTING.md)
 
 ## Diagnose three missing hits
 
@@ -64,7 +64,9 @@ hits**. Delayed embeddings accounted for all 35 misses.
 
 [![The release chart and the effect of restoring 15 embeddings](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/05aa1ad2257be1af3a9e7c7910133b3330ad4602/preview.png)](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html)
 
-Open the demo, select **1.7.2** and move the slider to **15**. Restoring
+Open the [live replay](https://kenchengkc.github.io/mlflow-trace-archive-bench/retrieval/)
+or [download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html).
+Select **1.7.2** and move the slider to **15**. Restoring
 those embeddings recovered 143 of 150 exact hits, up from 115. We rebuilt
 the index after each repair. With each question held out in turn, the
 same budget recovered 134 hits. [Reproduce the experiment](examples/sklearn_history/FAISS.md).

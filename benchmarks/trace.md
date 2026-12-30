@@ -6,6 +6,56 @@ process. An analytic reference checks all 17 summary counters and the
 exit code. The optional row check also validates each ordered result,
 including release time, evidence status, exact score and target identity.
 
+## What does an MLflow export cost to replay?
+
+[Revision e551852](https://github.com/kenchengkc/temporal-correctness/tree/e551852af88d44b11527702891b2159b07f6d461)
+ran the same 100,000 historical queries against two formats. Both put
+results in reverse query order. The [raw measurements](trace-mlflow.jsonl)
+include four pairs, alternating which format went first. All 17 counters
+matched in each pair.
+
+| Summary only | Trace bytes | Median elapsed | Range | Highest peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Plain run | 5,640,000 | 18.11 s | 17.74–18.87 s | 36.0 MiB |
+| MLflow | 85,950,000 | 19.18 s | 19.03–19.63 s | 36.3 MiB |
+
+The trace alone was 15.2 times larger with MLflow. These are end-to-end
+CLI timings, including vector search, input parsing and SQLite lookups.
+They do not isolate the cost of the JSON decoder. The synthetic export
+contains one span per trace with no passage text or unrelated spans.
+Real trace sizes will vary.
+
+### Check every result at one million queries
+
+| MLflow input | Exact hits | Invalid hits | CLI exit | Elapsed | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 600,000 | 200,000 | 1 | 235.99 s | 37.1 MiB |
+| Clean | 1,000,000 | 0 | 0 | 219.21 s | 37.7 MiB |
+
+The mixed run contains 100,000 unknown, 50,000 future and 50,000 superseded
+hits. The clean run returns the right ID and revision every time. Both runs
+checked each row for the correct query, ranking, visibility, trace ID, span
+ID and nanosecond duration. The CLI writes a JSONL report in these runs.
+Input generation and the independent comparison happen outside the timer.
+
+All measurements used a release build, CPython 3.11.5 and SQLite 3.42.0
+on an Apple M5 running macOS 26.4, with batches of 128. Peak RSS is the
+CLI process's maximum resident memory. The temporary SQLite files use
+additional disk space. The corpus stays fixed at 1,536 rows by 384
+dimensions. We did not set a memory limit. The two large runs are
+correctness checks with one sample each.
+
+```sh
+python -m benchmarks.trace --queries 100000
+python -m benchmarks.trace --queries 100000 --mlflow
+python -m benchmarks.trace --queries 1000000 --mlflow --check-rows
+python -m benchmarks.trace --queries 1000000 --mlflow --check-rows --clean
+```
+
+To inspect [replayed Faiss results](../docs/mlflow.md#check-a-real-faiss-replay)
+instead, use the saved MLflow archive. Its retrieval rankings come from the
+real seven-release study.
+
 ## One million questions
 
 The [measured run](https://github.com/kenchengkc/temporal-correctness/blob/fc2773da53807576685d823663dff9adf132b0e6/benchmarks/trace-million.json) used
