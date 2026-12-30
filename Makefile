@@ -1,5 +1,5 @@
 # Run in an activated environment with the dev extra installed.
-.PHONY: test check lint-rust lint-python smoke
+.PHONY: test check lint-rust lint-python site smoke
 
 test:
 	cargo test --locked
@@ -17,7 +17,12 @@ lint-rust:
 lint-python:
 	ruff check .
 	ruff format --check .
-	python -m mypy --strict python tests checks benchmarks examples replay.py
+	python -m mypy --strict python tests checks benchmarks examples pages replay.py
+
+# Build the public site into target/site.
+site:
+	python -m pages.build target/site
+	python -m pages.check target/site
 
 # Exercise the installed package, including in CI where tests run against a wheel.
 smoke:

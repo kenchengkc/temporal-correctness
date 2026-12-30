@@ -35,6 +35,10 @@ To preview the viewer on all 210 saved questions without downloading a
 model, run `python -m examples.sklearn_history.report > study.html` and
 open `study.html`. Add `--release 1.7.2` to inspect just the delayed batch.
 
+Run `make site` to build the [public site](https://kenchengkc.github.io/temporal-correctness/) into `target/site`.
+[The build](pages/build.py) takes every number on the home page from the
+two standalone demos and the saved Faiss run.
+
 ## Before submitting
 
 Run `make check` for the test suites, formatting, linting, strict type
