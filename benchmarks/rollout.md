@@ -37,6 +37,26 @@ the roster and also scores the latest corpus to detect hindsight.
 and computes paired losses and release gates. This measures the two
 complete workflows. It cannot isolate speedup from any one optimization.
 
+## Does a clean install give the same decision?
+
+We repeated all eight runs in a fresh virtual environment using a
+release wheel without optional dependencies. Every count, release
+summary and exit code matched, including all 10,000 lost targets at
+one million queries. This build included the viewer's shortcuts to
+failed releases, so its HTML files were slightly larger.
+
+| Queries | Input | Two replays | Paired check | Paired peak RSS | HTML |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 100,000 | Plain | 39.32–39.39 s | 14.17–14.44 s | 39.0 MiB | 70 KB |
+| 100,000 | MLflow | 67.46–103.92 s | 25.89–29.06 s | 40.2 MiB | 92 KB |
+| 1,000,000 | Plain | 391.38–405.83 s | 143.45–333.30 s | 39.2 MiB | 70 KB |
+| 1,000,000 | MLflow | 654.51–683.99 s | 274.18–313.58 s | 41.4 MiB | 92 KB |
+
+The [repeat measurements](rollout-wheel.jsonl) include both the
+143.45 s and 333.30 s plain comparisons. A separate MLflow archival
+study shared the machine. Load varied enough that these timings cannot
+establish an effect of the installation method.
+
 ## Check the result without a model
 
 The [generator](rollout.py) uses 384 distinct unit basis vectors and
@@ -72,7 +92,8 @@ for n in 100000 1000000; do
 done
 ```
 
-These measurements predate the failed-snapshot shortcuts in the viewer.
+For the repeat, build with `maturin build --release --locked`, install
+the resulting wheel in a fresh environment and run the same loop.
 Each CLI runs in a fresh process. Wall time includes interpreter startup,
 parsing, indexing, exact ranking, checking the hits and writing outputs.
 It excludes fixture generation and independent assertions. Measurements
