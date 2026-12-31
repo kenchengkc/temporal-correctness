@@ -86,7 +86,8 @@ def ranking_report(*, forums: bool, reorder: bool) -> tuple[str, str, str]:
     switch = "Allow promotions" if reorder else "Keep the first ten"
     note = f"""<p style="max-width:80ch;margin:0 0 14px">
 {source} Both rankers saw the same 50 candidates. The baseline rewarded shared words.
-{detail} Choose <b>Recovered from top 10</b> to see which duplicates came back.</p>
+{detail} Choose <b>Back in the top 10</b> to see duplicates the baseline dropped and the
+challenger recovered.</p>
 <nav aria-label="Reranking studies" style="display:flex;flex-wrap:wrap;gap:10px 20px;margin:0 0 18px">
 <a href="{name(forums, not reorder)}.html" style="color:inherit">{switch}</a>
 <a href="{name(not forums, reorder)}.html" style="color:inherit">{other}</a>
@@ -115,6 +116,7 @@ def gdp(page: str) -> dict[str, str]:
     cap = [c for c in data["caps"] if c["end"] <= now][-1]
     known = rows[cap["picks"][sum(t <= now for t in dates)]]
     later = rows[cap["naive"]]
+    release = datetime.fromtimestamp(later["at"], UTC)
 
     winners = []
     for i, t in enumerate(dates, 1):
@@ -126,6 +128,7 @@ def gdp(page: str) -> dict[str, str]:
         "gdp_data": json.dumps(data, separators=(",", ":")).replace("<", r"\u003c"),
         "gdp_known": percent(known["bp"]),
         "gdp_later": percent(later["bp"]),
+        "gdp_release": f"{release:%B} {release.day}",
         "gdp_weeks": str((later["at"] - now) // (7 * 86_400)),
         "gdp_start": str(now),
         "gdp_summary": ", ".join(winners),

@@ -70,7 +70,8 @@ def test_gdp_and_filing_figures_match_their_sources() -> None:
     known, later = rows["2025Q1", "3"], rows["2025Q2", "3"]
     assert (values["gdp_known"], known["change_bp"]) == ("−0.5%", "-50")
     assert (values["gdp_later"], later["change_bp"]) == ("+3.8%", "380")
-    assert later["published_at"].startswith("2025-09-25") and values["gdp_weeks"] == "10"
+    assert later["published_at"].startswith("2025-09-25")
+    assert (values["gdp_release"], values["gdp_weeks"]) == ("September 25", "10")
 
     filing = {
         k.removeprefix("filing_"): v for k, v in values.items() if k.startswith("filing")

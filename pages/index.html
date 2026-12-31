@@ -162,8 +162,9 @@ footer { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap
   <section class="case" aria-labelledby="gdp-title">
     <div>
       <h2 id="gdp-title">GDP in hindsight</h2>
-      <p>On July 15, 2025, the latest U.S. growth figure was {{gdp_known}}. A backtest that joins on
-        quarter end would already use {{gdp_later}}, a number published {{gdp_weeks}} weeks later.</p>
+      <p>On July 15, the latest published U.S. GDP growth estimate was {{gdp_known}} for Q1 2025.
+        Using quarter-end dates alone would give the backtest Q2’s {{gdp_later}} estimate
+        {{gdp_weeks}} weeks before its {{gdp_release}} release.</p>
       <a class="open" href="gdp.html">Open the GDP replay</a>
     </div>
     <figure class="board">
@@ -182,8 +183,10 @@ footer { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap
   <section class="case" aria-labelledby="filings-title">
     <div>
       <h2 id="filings-title">Two filings, {{filing_gap}} seconds apart</h2>
-      <p>Super Micro filed two quarterly reports on the same afternoon. Keep only the date and, at
-        {{filing_clock}}, either rounding rule picks the wrong quarter.</p>
+      <p>Super Micro filed two reports on the same afternoon. At {{filing_clock}},
+        {{filing_recorded}} was the latest quarter on record. Dating both filings at midnight
+        brings {{filing_midnight}} in too early. Dating them at day’s end leaves
+        {{filing_day_end}} in place.</p>
       <a class="open" href="filings.html">Move the filing clock</a>
     </div>
     <figure class="board">
@@ -220,19 +223,21 @@ footer { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap
       <div id="dots" class="dots" role="img" aria-label="Each question's five best published matches. {{faiss_late}} of {{faiss_total}} are missing, spread over {{faiss_affected}} of {{faiss_questions}} questions.">{{faiss_dots}}</div>
       <p class="legend"><span><i class="key"></i>Found</span><span><i class="key late"></i>Embedding late</span><span><i class="key fix"></i>Restored</span></p>
       <figcaption>Each column is one question, with its best match on top. Late embeddings explain all
-        {{faiss_late}} misses. Restoring the {{faiss_repairs}} that help these questions most finds
-        {{faiss_repaired}}, but the same questions chose them. With each question held out in turn,
-        {{faiss_repairs}} repairs find <b>{{faiss_held_out}}</b>.</figcaption>
+        {{faiss_late}} misses. We used all {{faiss_questions}} questions to choose {{faiss_repairs}}
+        embeddings to restore. That brought the total to {{faiss_repaired}} of {{faiss_total}} matches.
+        When we left each question out of the selection process before scoring it, the total fell
+        to <b>{{faiss_held_out}}</b>.</figcaption>
     </figure>
   </section>
 
   <section class="use" id="use" aria-labelledby="use-title">
     <div>
-      <h2 id="use-title">Audit your own search</h2>
+      <h2 id="use-title">Try the audit on sample logs</h2>
       <p>A Rust index ranks what was published and what was searchable in one pass, then traces each
         missing result to its cause. Use it from Python or the
         <a href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval.md">command line</a>.
         Building it takes Python 3.11+ and Rust 1.89+.</p>
+      <a class="open" href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval.md#input-contract">Use your own logs</a>
       <a class="open" href="quora.html">Check quality and latency on 10,000 queries</a>
       <a class="open" href="rerank.html">See which duplicates reranking recovered</a>
     </div>
