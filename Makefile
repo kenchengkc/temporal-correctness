@@ -50,3 +50,4 @@ smoke:
 	python -m examples.vintages --all-orders
 	python -m examples.vintages.snapshot --check
 	python -m benchmarks.compare smoke --repeats 1
+	python -m benchmarks.aggregate smoke --repeats 1

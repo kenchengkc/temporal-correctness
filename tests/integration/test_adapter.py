@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 from revision_index import History, Revision, Timeline, Timestamp
-from revision_index.polars import FrameIndex
+from revision_index.polars import FrameIndex, aggregate_windows
 
 BASE = Revision("A", "e", 1, Timestamp(1, "ns"), Timestamp(2, "ns"), 5)
 
@@ -174,3 +174,175 @@ def test_source_buffers_cannot_rewrite_the_past() -> None:
         2,
         20,
     )
+
+
+def test_nearest_validates_ticks_and_identity() -> None:
+    h = History([BASE, BASE], unit="ns")
+    assert h.nearest("A", 0, event_cutoff=1, known_at=2) == 0
+    assert h.nearest("A", 0, event_cutoff=1, known_at=1) is None
+    with pytest.raises(ValueError, match="empty"):
+        h.nearest("", 0, event_cutoff=1, known_at=2)
+    with pytest.raises(TypeError, match="integer"):
+        h.nearest("A", True, event_cutoff=1, known_at=2)
+    with pytest.raises(OverflowError):
+        h.nearest("A", -(2**63) - 1, event_cutoff=1, known_at=2)
+
+
+@pytest.mark.parametrize("datetime", [False, True])
+def test_exact_sums_and_nulls(datetime: bool) -> None:
+    rows, _ = frames()
+    rows = rows.with_columns(
+        pl.Series("value", [None, 2**63 - 1, 2**63 - 1, None, -(2**63), 11, 11])
+    )
+    probes = pl.DataFrame(
+        {
+            "entity": ["A", "A", "A", "B", "A"],
+            "event_start": [1, 1, 1, 1, 2],
+            "event_cutoff": [2, 1, 2, 2, 2],
+            "known_at": [4, 2, 6, 6, 3],
+            "customer_id": ["b", "a", "c", "f", "e"],
+        }
+    )
+    if datetime:
+        ns = pl.Datetime("ns", "UTC")
+        rows = rows.with_columns(pl.col("event_time", "available_at").cast(ns))
+        probes = probes.with_columns(
+            pl.col("event_start", "event_cutoff", "known_at").cast(ns)
+        )
+    result_cols = ["window_count", "window_valid", "window_sum"]
+    out = aggregate_windows(rows, probes, unit="ns")
+    assert out.select(probes.columns).equals(probes)
+    assert out.select(result_cols).dtypes == [pl.UInt32, pl.UInt32, pl.Int128]
+    assert out.select(result_cols).rows() == [
+        (2, 2, 2**64 - 2),
+        (1, 0, None),
+        (0, 0, None),
+        (0, 0, None),
+        (1, 1, 2**63 - 1),
+    ]
+    empty = aggregate_windows(rows, probes.clear(), unit="ns")
+    assert empty.is_empty() and empty.schema == out.schema
+    missing = aggregate_windows(rows.clear(), probes, unit="ns")
+    assert missing.select(result_cols).rows() == [(0, 0, None)] * probes.height
+
+
+def test_invalid_queries_and_unseen_conflicts() -> None:
+    rows, probes = frames()
+    probes = probes.with_columns(
+        event_start=pl.lit(0, dtype=pl.Int64), known_at=pl.col("event_cutoff")
+    )
+    with pytest.raises(ValueError, match="missing"):
+        aggregate_windows(rows, probes.drop("known_at"), unit="ns")
+    with pytest.raises(ValueError, match="query 0"):
+        aggregate_windows(
+            rows, probes.with_columns(event_start=pl.lit(7, dtype=pl.Int64)), unit="ns"
+        )
+    with pytest.raises(ValueError, match="null"):
+        aggregate_windows(
+            rows, probes.with_columns(known_at=pl.lit(None, dtype=pl.Int64)), unit="ns"
+        )
+    with pytest.raises(TypeError, match="event_start"):
+        aggregate_windows(
+            rows,
+            probes.with_columns(
+                event_start=pl.col("event_start").cast(pl.Datetime("ns", "UTC"))
+            ),
+            unit="ns",
+        )
+    with pytest.raises(ValueError, match="already exist"):
+        aggregate_windows(rows, probes.with_columns(window_valid=pl.lit(1)), unit="ns")
+    duplicate = rows.tail(1).with_columns(deleted=pl.lit(True))
+    with pytest.raises(ValueError, match="conflicting"):
+        aggregate_windows(rows.vstack(duplicate), probes.clear(), unit="ns")
+
+
+@pytest.mark.parametrize("partitions", [1, 2, 17])
+def test_partitioned_windows_cover_every_entity_and_preserve_errors(partitions: int) -> None:
+    rows, probes = frames()
+    rows = rows.with_columns(pl.col("entity").replace("B", "unqueried"))
+    probes = probes.with_columns(
+        event_start=pl.lit(0, dtype=pl.Int64),
+        known_at=pl.col("event_cutoff"),
+        index=pl.lit("untouched"),
+        bucket=pl.lit(True),
+    )
+    for source in (rows, rows.clear()):
+        for queries in (probes, probes.clear()):
+            result = aggregate_windows(source, queries, unit="ns", partitions=partitions)
+            assert result.equals(aggregate_windows(source, queries, unit="ns"))
+
+    # A bad source-only group must fail even with no matching queries.
+    conflict = rows.with_columns(deleted=pl.col("deleted") | (pl.int_range(pl.len()) == 6))
+    with pytest.raises(ValueError, match="rows 5 and 6"):
+        aggregate_windows(conflict, probes, unit="ns", partitions=partitions)
+    with pytest.raises(ValueError, match="query 5"):
+        aggregate_windows(
+            rows,
+            probes.with_columns(
+                event_start=pl.when(pl.col("entity") == "Z")
+                .then(9)
+                .otherwise(0)
+                .cast(pl.Int64)
+            ),
+            unit="ns",
+            partitions=partitions,
+        )
+
+
+@pytest.mark.parametrize("n", [False, 0, -2, 2**32])
+def test_bad_partition_count(n: int) -> None:
+    rows, probes = frames()
+    with pytest.raises(ValueError, match="partitions"):
+        aggregate_windows(rows, probes, unit="ns", partitions=n)
+
+
+@pytest.mark.parametrize("datetime", [True, False])
+def test_nearest_join_ties_limits_and_withdrawals(datetime: bool) -> None:
+    rows, _ = frames()
+    rows = rows.with_columns(pl.col("event_time") * 2)
+    probes = pl.DataFrame(
+        {
+            "entity": ["A", "A", "A", "A", "A", "Z"],
+            "target": [3, 3, 3, 6, 3, 3],
+            "event_cutoff": [4, 3, 4, 4, 4, 4],
+            "known_at": [4, 4, 5, 3, 6, 3],
+        }
+    )
+    if datetime:
+        ns = pl.Datetime("ns", "UTC")
+        rows = rows.with_columns(pl.col("event_time", "available_at").cast(ns))
+        probes = probes.with_columns(pl.col("target", "event_cutoff", "known_at").cast(ns))
+    index = FrameIndex(rows, unit="ns")
+    assert index.join_nearest(probes)["source_row"].to_list() == [2, 1, 1, 2, None, None]
+    result = index.join_nearest(probes, tolerance=1)
+    assert result.select(probes.columns).equals(probes)
+    assert result["source_row"].to_list() == [2, 1, 1, None, None, None]
+    assert result["match_value"].to_list() == [77, 55, 55, None, None, None]
+    assert result["match_event_time"].dtype == rows["event_time"].dtype
+    assert result.select(pl.exclude(probes.columns)).tail(3).null_count().row(0) == (3,) * 7
+    assert index.join_nearest(probes.clear(), tolerance=0).equals(result.clear())
+    empty = FrameIndex(rows.clear(), unit="ns")
+    assert empty.join_nearest(probes, tolerance=0)["source_row"].null_count() == len(probes)
+
+
+def test_nearest_join_tolerance_and_schema() -> None:
+    rows, _ = frames()
+    low, high = -(2**63), 2**63 - 1
+    source = rows.head(1).with_columns(event_time=pl.lit(low, dtype=pl.Int64))
+    probes = pl.DataFrame(
+        {"entity": ["A"], "target": [high], "event_cutoff": [0], "known_at": [2]}
+    )
+    index = FrameIndex(source, unit="ns")
+    assert index.join_nearest(probes, tolerance=2**64 - 1)["source_row"][0] == 0
+    assert index.join_nearest(probes, tolerance=2**64 - 2)["source_row"][0] is None
+    for limit in (-1, True, 2**64):
+        with pytest.raises(ValueError, match="tolerance"):
+            index.join_nearest(probes, tolerance=limit)
+    with pytest.raises(ValueError, match="two clocks"):
+        FrameIndex(source, unit="ns", single_clock=True).join_nearest(probes)
+    with pytest.raises(ValueError, match="known_at"):
+        index.join_nearest(probes.drop("known_at"))
+    with pytest.raises(ValueError, match="match_value"):
+        index.join_nearest(probes.with_columns(match_value=pl.lit(None)))
+    with pytest.raises(TypeError, match="target"):
+        index.join_nearest(probes.with_columns(pl.col("target").cast(pl.Float64)))

@@ -11,6 +11,7 @@ python -m benchmarks.bounds smoke --repeats 1
 python -m benchmarks.trace --check-rows
 python -m benchmarks.rollout --mlflow --html-limit 100
 python -m benchmarks.compare smoke --repeats 1
+python -m benchmarks.aggregate smoke --repeats 1
 ```
 
 | Question | Method and results |
@@ -22,6 +23,7 @@ python -m benchmarks.compare smoke --repeats 1
 | How much does uncertain release timing cost? | [Interval audit and DuckDB](bounds.md) |
 | When is a batch faster than a single query? | [Rust scanner](scan.md) |
 | How does history depth affect retrieval? | [Interval tree versus per-document search](retrieval.md) |
+| How much memory do rolling features use? | [Revision windows and SQL](aggregate.md) |
 | How fast are feature lookups? | [Rust, Polars and DuckDB](joins.md) |
 
 Keep local runs in an ignored directory such as `target/benchmarks/`. Record

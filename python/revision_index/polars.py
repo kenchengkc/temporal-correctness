@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+from typing import TYPE_CHECKING
 
 import polars as pl
 
 from . import Unit, _check_unit
-from ._native import Native
+from ._native import Native, window_stats
 from .compare import Change
 from .replay import Result, SpanInfo, summarize_results
+
+if TYPE_CHECKING:
+    from ._native import Columns
 
 _KEYS = ("entity", "event_id", "revision")
 _DATA = ("event_time", "available_at", "value", "deleted")
 _REQUIRED = _KEYS + _DATA
+_MATCH = ("source_row", *("match_" + key for key in _REQUIRED[1:]))
 _SPAN_SCHEMA = {
     "trace_id": pl.String,
     "span_id": pl.String,
@@ -176,6 +181,121 @@ def _ids(frame: pl.DataFrame, key: str) -> list[str]:
     return series.to_list()
 
 
+def _ticks(
+    frame: pl.DataFrame, dtype: pl.DataType, key: str, *, nullable: bool = False
+) -> list[int]:
+    # Cast before crossing Python: datetime objects would drop nanoseconds.
+    return _column(frame, key, (dtype,), nullable=nullable).cast(pl.Int64).to_list()
+
+
+def _source_columns(revisions: pl.DataFrame, unit: Unit) -> tuple[pl.DataType, Columns]:
+    _check_unit(unit)
+    _require(revisions, _REQUIRED)
+    dtype = revisions.schema["event_time"]
+    if dtype != pl.Int64 and not (
+        isinstance(dtype, pl.Datetime)
+        and dtype.time_zone == "UTC"
+        and dtype.time_unit == unit
+    ):
+        raise TypeError("event_time must be Int64 ticks or UTC Datetime in the given unit")
+    revisions_col = _column(revisions, "revision", (pl.Int64, pl.UInt64))
+    if (revisions_col < 0).any():
+        raise ValueError("revision cannot be negative")
+    columns: Columns = (
+        _ids(revisions, "entity"),
+        _ids(revisions, "event_id"),
+        revisions_col.to_list(),
+        _ticks(revisions, dtype, "event_time"),
+        _ticks(revisions, dtype, "available_at", nullable=True),
+        _column(revisions, "value", (pl.Int64,), nullable=True).to_list(),
+        _column(revisions, "deleted", (pl.Boolean,)).to_list(),
+    )
+    return dtype, columns
+
+
+def _check_output(probes: pl.DataFrame, output: Iterable[str]) -> None:
+    conflicts = set(output).intersection(probes.columns)
+    if conflicts:
+        raise ValueError(f"output columns already exist: {sorted(conflicts)}")
+
+
+def _window_block(
+    revisions: pl.DataFrame,
+    probes: pl.DataFrame,
+    unit: Unit,
+    positions: tuple[list[int], list[int]] | None = None,
+) -> pl.DataFrame:
+    dtype, columns = _source_columns(revisions, unit)
+    count, valid, total = window_stats(
+        columns,
+        _ids(probes, "entity"),
+        _ticks(probes, dtype, "event_start"),
+        _ticks(probes, dtype, "event_cutoff"),
+        _ticks(probes, dtype, "known_at"),
+        positions,
+    )
+    return pl.DataFrame(
+        [
+            pl.Series("window_count", count, dtype=pl.UInt32),
+            pl.Series("window_valid", valid, dtype=pl.UInt32),
+            pl.Series("window_sum", total, dtype=pl.Int128),
+        ]
+    )
+
+
+def _partitions(frame: pl.DataFrame, n: int) -> dict[int, pl.Series]:
+    # Hash only routes an entity. The engine still compares the complete keys.
+    groups = (
+        (_column(frame, "entity", (pl.String,)).hash() % n)
+        .to_frame("bucket")
+        .with_row_index()
+        .group_by("bucket")
+        .agg("index")
+    )
+    return dict(zip(groups["bucket"], groups["index"], strict=True))
+
+
+def aggregate_windows(
+    revisions: pl.DataFrame, probes: pl.DataFrame, *, unit: Unit, partitions: int = 1
+) -> pl.DataFrame:
+    """Append live count, non-null count and exact sum to each probe.
+
+    Use the FrameIndex source schema. Each probe supplies entity, event_start,
+    event_cutoff and known_at. All bounds are inclusive. An empty or all-null
+    window has a null sum. A reversed interval raises ValueError.
+
+    Set partitions above one to copy smaller groups across the Python boundary.
+    All rows for one entity stay together, including unqueried revisions.
+    Errors name original positions. Any invalid group can fail first.
+    """
+    if type(partitions) is not int or not 1 <= partitions <= 2**32 - 1:
+        raise ValueError("partitions must be an integer between 1 and 2**32 - 1")
+    fields = ("entity", "event_start", "event_cutoff", "known_at")
+    _require(probes, fields)
+    _require(revisions, _REQUIRED)
+    _check_output(probes, ("window_count", "window_valid", "window_sum"))
+    if partitions == 1 or (revisions.is_empty() and probes.is_empty()):
+        return probes.hstack(_window_block(revisions, probes, unit))
+
+    rows = revisions.select(_REQUIRED)
+    windows = probes.select(fields)
+    sources = _partitions(rows, partitions)
+    queries = _partitions(windows, partitions)
+    empty = pl.Series(dtype=pl.get_index_type())
+    blocks = []
+    for key in sources.keys() | queries.keys():
+        r = sources.get(key, empty)
+        q = queries.get(key, empty)
+        block = _window_block(
+            rows[r],
+            windows[q],
+            unit,
+            (r.to_list(), q.to_list()),
+        )
+        blocks.append(block.with_columns(q.alias("position")))
+    return probes.hstack(pl.concat(blocks).sort("position").drop("position"))
+
+
 class FrameIndex:
     """Build once and join multiple unsorted batches against a fixed source.
 
@@ -191,40 +311,14 @@ class FrameIndex:
         unit: Unit,
         single_clock: bool = False,
     ) -> None:
-        _check_unit(unit)
-        _require(revisions, _REQUIRED)
-        self._dtype = revisions.schema["event_time"]
-        if self._dtype != pl.Int64 and not (
-            isinstance(self._dtype, pl.Datetime)
-            and self._dtype.time_zone == "UTC"
-            and self._dtype.time_unit == unit
-        ):
-            raise TypeError(
-                "event_time must be Int64 ticks or UTC Datetime in the given unit"
-            )
         self._single = single_clock
-        revisions_col = _column(revisions, "revision", (pl.Int64, pl.UInt64))
-        if (revisions_col < 0).any():
-            raise ValueError("revision cannot be negative")
-        columns = (
-            _ids(revisions, "entity"),
-            _ids(revisions, "event_id"),
-            revisions_col.to_list(),
-            self._ticks(revisions, "event_time"),
-            self._ticks(revisions, "available_at", nullable=True),
-            _column(revisions, "value", (pl.Int64,), nullable=True).to_list(),
-            _column(revisions, "deleted", (pl.Boolean,)).to_list(),
-        )
+        self._dtype, columns = _source_columns(revisions, unit)
         self._native = Native(single_clock, columns)
         # A DataFrame clone can still alias mutable Arrow or NumPy buffers.
         # Freeze the exact column values the index saw, including sub-µs ticks.
         self._source = pl.DataFrame(
             columns, schema=revisions.select(_REQUIRED).schema, orient="col"
         )
-
-    def _ticks(self, frame: pl.DataFrame, key: str, *, nullable: bool = False) -> list[int]:
-        # Cast before crossing Python: datetime objects would drop nanoseconds.
-        return _column(frame, key, (self._dtype,), nullable=nullable).cast(pl.Int64).to_list()
 
     @property
     def stats(self) -> dict[str, int]:
@@ -237,19 +331,50 @@ class FrameIndex:
         if "known_at" in probes.columns:
             if self._single:
                 raise ValueError("single_clock=True cannot accept a known_at column")
-            known = self._ticks(probes, "known_at")
+            known = _ticks(probes, self._dtype, "known_at")
         positions = self._native.lookup_many(
-            _ids(probes, "entity"), self._ticks(probes, "event_cutoff"), known
+            _ids(probes, "entity"), _ticks(probes, self._dtype, "event_cutoff"), known
         )
         return pl.Series("source_row", positions, dtype=pl.get_index_type())
 
     def join(self, probes: pl.DataFrame) -> pl.DataFrame:
         """Left join source_row and match_* columns; reject name collisions."""
-        output = ["source_row", *("match_" + key for key in _REQUIRED[1:])]
-        conflicts = set(output).intersection(probes.columns)
-        if conflicts:
-            raise ValueError(f"output columns already exist: {sorted(conflicts)}")
-        positions = self.positions(probes)
+        _check_output(probes, _MATCH)
+        return self._gather(probes, self.positions(probes))
+
+    def join_nearest(
+        self, probes: pl.DataFrame, *, tolerance: int | None = None
+    ) -> pl.DataFrame:
+        """Left join the visible event closest to target under both hard cutoffs.
+
+        Supply entity, target, event_cutoff and known_at. Ties prefer later
+        times, then greater IDs. Tolerance is an inclusive distance in ticks.
+        Matches outside it leave the source position and all payloads null.
+        """
+        if self._single:
+            raise ValueError("join_nearest requires two clocks")
+        if tolerance is not None and (
+            type(tolerance) is not int or not 0 <= tolerance < 2**64
+        ):
+            raise ValueError("tolerance must be an unsigned 64-bit integer or None")
+        _check_output(probes, _MATCH)
+        _require(probes, ("entity", "target", "event_cutoff", "known_at"))
+        result = self._native.nearest_many(
+            _ids(probes, "entity"),
+            _ticks(probes, self._dtype, "target"),
+            _ticks(probes, self._dtype, "event_cutoff"),
+            _ticks(probes, self._dtype, "known_at"),
+        )
+        positions = pl.Series("source_row", result, dtype=pl.get_index_type())
+        if tolerance is not None:
+            # Widen before subtraction. Two signed ticks can be 2**64 - 1 apart.
+            matched = self._source["event_time"].gather(positions).cast(pl.Int64)
+            target = probes["target"].cast(pl.Int64)
+            gap = (matched.cast(pl.Int128) - target.cast(pl.Int128)).abs()
+            positions = positions.set((gap > tolerance).fill_null(False), None)
+        return self._gather(probes, positions)
+
+    def _gather(self, probes: pl.DataFrame, positions: pl.Series) -> pl.DataFrame:
         return probes.hstack(
             [
                 positions,

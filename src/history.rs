@@ -1,4 +1,4 @@
-use crate::build::{Plan, Update, before, compile, position};
+use crate::build::{Plan, Update, before, compile};
 use crate::{BuildError, Revision, Stats};
 use std::collections::HashMap;
 
@@ -58,35 +58,98 @@ impl Arena {
         Ok(id)
     }
 
-    /// Rightmost live leaf with rank < end. A nonempty subtree entirely
-    /// inside the prefix always succeeds, bounding backtracking to one path.
-    fn rightmost(&self, root: u32, lo: u32, hi: u32, end: u32) -> u32 {
+    /// Return the rank and source position of the last live leaf before end.
+    /// Only a subtree crossing end can fail after we enter it. Keep the
+    /// closest nonempty subtree entirely to its left as a fallback.
+    fn rightmost(
+        &self,
+        mut root: u32,
+        mut lo: u32,
+        mut hi: u32,
+        end: u32,
+    ) -> Option<(usize, usize)> {
         if root == 0 || end <= lo {
-            return 0;
+            return None;
+        }
+        let mut fallback = None;
+        while hi - lo > 1 {
+            let [left, right] = self.0[root as usize - 1];
+            let mid = lo + (hi - lo) / 2;
+            if end > mid && right != 0 {
+                if left != 0 && hi > end {
+                    fallback = Some((left, lo, mid));
+                }
+                root = right;
+                lo = mid;
+            } else if left != 0 {
+                root = left;
+                hi = mid;
+            } else {
+                // This whole range qualifies, so the search cannot fall back twice.
+                (root, lo, hi) = fallback?;
+            }
+        }
+        Some((lo as usize, root as usize - 1))
+    }
+
+    /// First live rank at or after start. Its time can have multiple live IDs.
+    fn successor(&self, root: u32, lo: u32, hi: u32, start: u32) -> Option<usize> {
+        if root == 0 || hi <= start {
+            return None;
         }
         if hi - lo == 1 {
-            return root;
+            return Some(lo as usize);
         }
         let [left, right] = self.0[root as usize - 1];
         let mid = lo + (hi - lo) / 2;
-        if end > mid {
-            let hit = self.rightmost(right, mid, hi, end);
-            if hit != 0 {
-                return hit;
-            }
+        if start < mid
+            && let Some(rank) = self.successor(left, lo, mid, start)
+        {
+            return Some(rank);
         }
-        self.rightmost(left, lo, mid, end)
+        self.successor(right, mid, hi, start)
     }
 }
 
 impl Versions {
+    fn last(&self, root: u32, end: usize) -> Option<(usize, usize)> {
+        self.arena
+            .rightmost(root, 0, self.times.len() as u32, end as u32)
+    }
+
     fn lookup(&self, event_cutoff: i64, known_at: i64) -> Option<usize> {
         let root = before(&self.roots, known_at);
         let end = self.times.partition_point(|&t| t <= event_cutoff);
-        position(
-            self.arena
-                .rightmost(root, 0, self.times.len() as u32, end as u32),
-        )
+        self.last(root, end).map(|(_, pos)| pos)
+    }
+
+    fn nearest(&self, target: i64, event_cutoff: i64, known_at: i64) -> Option<usize> {
+        if target >= event_cutoff {
+            return self.lookup(event_cutoff, known_at);
+        }
+        let root = before(&self.roots, known_at);
+        let split = self.times.partition_point(|&t| t <= target);
+        let earlier = self.last(root, split);
+        if let Some((rank, pos)) = earlier
+            && self.times[rank] == target
+        {
+            return Some(pos);
+        }
+        let later = self
+            .arena
+            .successor(root, 0, self.times.len() as u32, split as u32);
+        if let Some(rank) = later {
+            let t = self.times[rank];
+            if t <= event_cutoff
+                && earlier.is_none_or(|(i, _)| t.abs_diff(target) <= self.times[i].abs_diff(target))
+            {
+                // First rank gives the nearest time. Last live ID wins its ties.
+                return self
+                    .last(root, self.times.partition_point(|&time| time <= t))
+                    .map(|(_, pos)| pos);
+            }
+        }
+        earlier.map(|(_, pos)| pos)
     }
 
     fn build(plan: Plan) -> Result<Self, BuildError> {
@@ -132,6 +195,20 @@ impl History {
     pub fn lookup(&self, entity: &str, event_cutoff: i64, known_at: i64) -> Option<usize> {
         let versions = self.groups.get(entity)?;
         versions.lookup(event_cutoff, known_at)
+    }
+
+    /// Closest visible event to target, subject to both inclusive cutoffs.
+    /// Equal distances prefer the later time, then the greatest event ID.
+    pub fn nearest(
+        &self,
+        entity: &str,
+        target: i64,
+        event_cutoff: i64,
+        known_at: i64,
+    ) -> Option<usize> {
+        self.groups
+            .get(entity)?
+            .nearest(target, event_cutoff, known_at)
     }
 
     /// Match (entity, event cutoff, knowledge cutoff) in original probe order.

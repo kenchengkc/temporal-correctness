@@ -79,6 +79,62 @@ drop winning tombstones, then take the latest event. The lexicographically
 greatest event ID wins time ties. Event times must stay fixed across
 revisions. See the [correctness argument and bounds](design.md).
 
+## Match a target inside a historical snapshot
+
+`history.nearest("X", 16, event_cutoff=25, known_at=24)` returns
+position 1 in the example above. B at time 20 is closer to 16 than A at
+time 10. Moving the publication cutoff to 30 removes B and returns the
+corrected A at position 2. The target is a preference. Both cutoffs
+remain hard limits.
+
+The index checks the last live event through the target and the first
+live time after it. Equal distances favor the later time. At a tied
+time the largest live ID wins. A lookup needs at most three tree searches
+and no extra stored versions. Distances use the full unsigned range.
+A target at or beyond the event cutoff reduces to a backward lookup.
+
+On [4,689 SEC filing pairs](../examples/filing_pairs) this reproduces
+the stored comparison IDs. Some are months away from the target.
+In Polars, use `FrameIndex.join_nearest` to leave distant matches empty.
+
+```python
+import polars as pl
+from revision_index.polars import FrameIndex
+
+source = pl.DataFrame(
+    {
+        "entity": ["X", "X"],
+        "event_id": ["A", "B"],
+        "revision": [1, 1],
+        "event_time": [10, 20],
+        "available_at": [12, 21],
+        "value": [101, 200],
+        "deleted": [False, False],
+    }
+)
+probes = pl.DataFrame(
+    {
+        "entity": ["X", "X"],
+        "target": [16, 16],
+        "event_cutoff": [25, 25],
+        "known_at": [20, 21],
+    }
+)
+index = FrameIndex(source, unit="s")
+assert index.join_nearest(probes)["source_row"].to_list() == [0, 1]
+bounded = index.join_nearest(probes, tolerance=4)
+assert bounded["match_value"].to_list() == [None, 200]
+```
+
+Use the two-clock index and supply all three time columns in the source
+clock type. The tolerance is an inclusive distance in ticks. Before B
+arrives, A is six seconds from the target. At publication, B is exactly
+four seconds away and qualifies. On the SEC sample a seven-day limit
+keeps 829 quarterly matches and excludes the 301 distant ones.
+
+For a feature that combines more than one event, see the
+[rolling window operator](windows.md).
+
 ## Check a pipeline
 
 ```sh

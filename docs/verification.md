@@ -248,6 +248,100 @@ python -m checks.portability --shape archive --directory .. \
   /path/to/first/python /path/to/second/python > target/benchmarks/portability.jsonl
 ```
 
+## Nearest matches and rolling features
+
+[Revision 08eb0c6](https://github.com/kenchengkc/temporal-correctness/commit/08eb0c6c162797ffd0cbabe2b2920348479d50e4)
+adds [nearest-event joins](joins.md#match-a-target-inside-a-historical-snapshot)
+and [window aggregates](windows.md). The checks use three sources of
+expected answers.
+
+- **Dated records.** The [SEC replay](../examples/filing_pairs) checks
+  the exact prior filing, the second it became available and the second
+  before. A seven-day tolerance rejects 301 quarterly comparisons.
+  The [payroll replay](../examples/payroll) checks 1,075,680 sums
+  against differences of levels taken directly from the workbook.
+- **Independent SQL.** The [generated tests](../tests/integration/test_oracles.py)
+  use DuckDB to select the highest eligible revision of each event
+  before removing tombstones. The [nearest query](../checks/nearest_oracle.sql)
+  checks source positions, including the first identical copy. The
+  [window query](../checks/window_oracle.sql) checks both counts and
+  the nullable sum. These queries are separate from the faster
+  [benchmark query](../benchmarks/aggregate.py).
+- **Direct scans.** The [enumerator](../examples/exhaustive.rs) checks
+  whether any eligible row supersedes a candidate. The reference scan uses
+  only the raw rows. For each history the enumerator checks 25 two-clock and
+  five single-clock lookups, all 125 combinations of target and cutoffs,
+  and the 15 closed intervals at five knowledge cutoffs. A separate
+  [prefix test](../tests/index.rs) checks every live subset for trees
+  of one through twelve leaves.
+
+### Results on December 29, 2026
+
+The [CI matrix](https://github.com/kenchengkc/temporal-correctness/actions/runs/52469681135)
+passed on both Python versions and the minimum and stable Rust toolchains.
+The longer checks ran separately against the same source.
+
+Each SQL test accepted 5,000 generated histories and discarded 876 draws.
+The nearest join agreed with SQL on **1,250,000 probes**. Each was
+checked without a distance limit and with limits of zero and one tick.
+The rolling operator agreed on **1,260,000 windows**. Both one and five
+partitions returned the same rows in the same order. These counts exclude
+the repeated settings.
+
+The Rust checks covered every assignment of eight states to each
+event/revision slot. A slot is absent, has unknown availability, or
+is live or deleted at one of three release times. Both runs agreed
+with the direct scan on every comparison.
+
+| Events × revisions | Histories | Backward lookups | Nearest matches | Rolling windows |
+| --- | ---: | ---: | ---: | ---: |
+| 3 × 3 | 134,217,728 | 4,026,531,840 | 16,777,216,000 | 10,066,329,600 |
+| 5 × 2 | 1,073,741,824 | 32,212,254,720 | 134,217,728,000 | 80,530,636,800 |
+
+Three revision slots allow a deletion followed by a restoration. Five
+events exercise tied times and fallback across an uneven tree. The models
+overlap and use one entity, fixed IDs, timestamps and payloads. The counts
+apply to these finite inputs. They exclude development runs and retries.
+
+We checked the 32 and 256 completed case ranges for gaps and overlaps
+and verified the number of comparisons in each. Each range used the same
+release executable. A completed range contains 4,194,304 histories.
+
+### Reproduce the comparisons
+
+Use a release build with the test dependencies. The extended runs use
+Linux x86-64, Rust 1.101.0, Python 3.14.11, Hypothesis 6.179.0,
+Polars 2.2.0 and DuckDB 2.0.1.
+
+```sh
+NEAREST_CASES=5000 WINDOW_CASES=5000 POLARS_MAX_THREADS=1 \
+  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  python -m pytest -q tests/integration/test_oracles.py -k 'nearest or windows' \
+  --hypothesis-seed 20261229 --hypothesis-show-statistics
+
+cargo build --locked --release --example exhaustive
+target/release/examples/exhaustive 3 3
+target/release/examples/exhaustive 5 2
+```
+
+The two full runs can take hours. To split both into independent ranges
+on Linux, replace the last two commands with the following. Each line of
+output identifies a half-open case range and its comparison counts.
+Rerun individual ranges by passing their start and end as the last two
+arguments.
+
+```sh
+set -e
+for model in "3 3 32" "5 2 256"
+do
+  set -- $model
+  seq 0 "$(($3 - 1))" | xargs -P 3 -n 1 sh -ec '
+    first=$((4194304 * $3))
+    target/release/examples/exhaustive "$1" "$2" "$first" "$((first + 4194304))"
+  ' sh "$1" "$2"
+done
+```
+
 ## Feature joins on December 27, 2026
 
 [Revision f5b0b32](https://github.com/kenchengkc/temporal-correctness/commit/f5b0b32c808ad3fba65bcf3d0856e8e407aca713)

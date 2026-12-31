@@ -168,6 +168,20 @@ day end chose March. **The recorded answer was September.**
 The Rust algorithm finds how many source revisions can win and whether
 a particular claim is certain, ambiguous or impossible.
 
+## Replaying revised data
+
+A model trained on the latest payroll numbers sees a different history
+than a model running at the time. In [60 years of US payroll data](examples/payroll),
+later estimates reversed the sign of three-month growth for **41 of 720**
+periods. Comparing only the first and last snapshots would miss 11 of them.
+
+The [Rust window operator](src/windows.rs) computes rolling features from
+the revisions available at each decision. Its [Polars interface](docs/windows.md)
+matched **1,075,680** direct calculations from the original workbook.
+The [nearest-event join](examples/filing_pairs)
+replays 4,689 SEC filing pairs and shows where a backward join picks a
+different quarter. A seven-day limit leaves 301 distant matches empty.
+
 ## Work offline
 
 Each replay is a single HTML file that makes no network requests. Download the
@@ -182,7 +196,7 @@ Each replay is a single HTML file that makes no network requests. Download the
 | Understand historical top-k search | [Visibility windows and the interval tree](docs/retrieval-design.md) |
 | Evaluate a corpus larger than RAM | [Disk archives and streaming replay](docs/archive.md) |
 | Read embeddings from Polars or Arrow | [Parquet inputs](docs/parquet.md) |
-| Build ML features without future data | [Point-in-time joins](docs/joins.md) · [Lineage audit](docs/audit.md) |
+| Build ML features without future data | [Point-in-time joins](docs/joins.md) · [Rolling features](docs/windows.md) · [Lineage audit](docs/audit.md) |
 | Inspect the evidence | [Benchmarks](benchmarks/README.md) · [Correctness checks](docs/verification.md) |
 
 The [MIT license](LICENSE) covers the code. External data and models

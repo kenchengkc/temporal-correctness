@@ -6,9 +6,11 @@ from itertools import product
 from pathlib import Path
 
 import duckdb
+import polars as pl
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from revision_index import History, Timeline
+from revision_index.polars import FrameIndex, aggregate_windows
 
 from temporal_correctness import Revision, Timestamp, historical_join
 
@@ -206,3 +208,74 @@ def test_integer_boundaries() -> None:
     ]
     ticks = (high, high - 1, low, low + 1, 0)
     check_indexes(rows, list(product(("A",), ticks, ticks)))
+
+
+def source_frame(rows: list[Revision]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "entity": [r.entity for r in rows],
+            "event_id": [r.event_id for r in rows],
+            "revision": [r.revision for r in rows],
+            "event_time": [r.event_time.ticks for r in rows],
+            "available_at": [r.available_at.ticks if r.available_at else None for r in rows],
+            "value": [r.value for r in rows],
+            "deleted": [r.deleted for r in rows],
+        },
+        schema={
+            "entity": pl.String,
+            "event_id": pl.String,
+            "revision": pl.UInt64,
+            "event_time": pl.Int64,
+            "available_at": pl.Int64,
+            "value": pl.Int64,
+            "deleted": pl.Boolean,
+        },
+    )
+
+
+@settings(max_examples=int(os.getenv("WINDOW_CASES", "75")), deadline=None)
+@given(histories())
+def test_windows_against_duckdb(rows: list[Revision]) -> None:
+    source = source_frame(rows)
+    ticks = (1, -2, 2, 0, -1, -3)
+    probes = pl.DataFrame(
+        [(k, a, b, t) for k, a, b, t in product(("B", "A"), ticks, ticks, ticks) if a <= b],
+        schema=["entity", "event_start", "event_cutoff", "known_at"],
+        orient="row",
+    ).with_row_index("query_id")
+    actual = aggregate_windows(source, probes, unit="s")
+    assert aggregate_windows(source, probes, unit="s", partitions=5).equals(actual)
+    with duckdb.connect(config={"threads": 1}) as db:
+        db.register("revisions", source.to_arrow())
+        db.register("probes", probes.to_arrow())
+        window_sql = Path(__file__).resolve().parents[2] / "checks" / "window_oracle.sql"
+        expected = db.execute(window_sql.read_text(encoding="utf-8")).fetchall()
+    assert (
+        actual.select("query_id", "window_count", "window_valid", "window_sum").rows()
+        == expected
+    )
+
+
+@settings(max_examples=int(os.getenv("NEAREST_CASES", "75")), deadline=None)
+@given(histories())
+def test_nearest_against_duckdb(rows: list[Revision]) -> None:
+    source = source_frame(rows).with_row_index("source_row")
+    ticks = (1, -2, 2, 0, -1)
+    probes = pl.DataFrame(
+        list(product(("B", "A"), ticks, ticks, ticks)),
+        schema=["entity", "target", "event_cutoff", "known_at"],
+        orient="row",
+    ).with_row_index("query_id")
+    index = FrameIndex(source, unit="s")
+    with duckdb.connect(config={"threads": 1}) as db:
+        db.register("revisions", source.to_arrow())
+        db.register("probes", probes.to_arrow())
+        sql = Path(__file__).resolve().parents[2] / "checks" / "nearest_oracle.sql"
+        expected = db.execute(sql.read_text(encoding="utf-8")).fetchall()
+
+    for limit in (None, 0, 1):
+        result = index.join_nearest(probes, tolerance=limit)
+        assert result.select("query_id", "source_row").rows() == [
+            (q, row if limit is None or gap is None or gap <= limit else None)
+            for q, row, gap in expected
+        ]

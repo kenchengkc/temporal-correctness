@@ -11,9 +11,26 @@ Columns: TypeAlias = tuple[
     Sequence[bool],
 ]
 
+def window_stats(
+    columns: Columns,
+    entities: Sequence[str],
+    starts: Sequence[int],
+    ends: Sequence[int],
+    known: Sequence[int],
+    positions: tuple[list[int], list[int]] | None,
+) -> tuple[list[int], list[int], list[int | None]]: ...
+
 class Native:
     def __init__(self, single: bool, columns: Columns) -> None: ...
     def lookup(self, entity: str, event: int, known: int) -> int | None: ...
+    def nearest(self, entity: str, target: int, event: int, known: int) -> int | None: ...
+    def nearest_many(
+        self,
+        entities: Sequence[str],
+        targets: Sequence[int],
+        events: Sequence[int],
+        known: Sequence[int],
+    ) -> list[int | None]: ...
     def lookup_many(
         self, entities: Sequence[str], events: Sequence[int], known: Sequence[int] | None
     ) -> list[int | None]: ...
