@@ -53,9 +53,9 @@ actually help the user.
   If that field is absent, `missed` alone cannot distinguish candidate
   search from final selection. Gains describe the baseline's miss.
 - Use `--readiness` for the first searchable tick of every published
-  vector. This produces a second exact top k, including replacements
-  when a higher-scoring vector was pending. It does not make an old
-  revision valid again.
+  vector. With exact search this produces a second top k, including
+  replacements when a higher-scoring vector was pending. It does not
+  make an old revision valid again.
 - Use `--parquet` for columnar query and document inputs. A [disk
   archive](archive.md) replaces the document input with `--archive`.
   Add `--verify` to check the whole archive first.
@@ -69,6 +69,98 @@ from a trusted tracking server. Pass each projected JSONL file as
 Use the exact names recorded by your application. The
 [reader](mlflow.md) checks the logged query ID and cutoff even when
 the runs happened days apart. Search the HTML for a trace or span ID.
+
+## Measure ranking quality and latency
+
+[Open a comparison of 10,000 instrumented searches per retriever](https://kenchengkc.github.io/temporal-correctness/quora.html)
+or [reproduce the full pipeline](../examples/quora/).
+
+Suppose A and C are both relevant. The baseline returns A, C and the
+challenger returns A, D. The first relevant hit stays at rank one. If
+the exact vector search returns A, B, both systems also match one of
+its two hits. Yet the challenger lost half the relevant documents.
+
+Add `--metrics` to score the binary labels in `relevant`. For example,
+compare the same recorded calls on both sides to check your setup.
+Substitute two different exports for a rollout.
+
+```sh
+d=examples/retrieval
+revision-compare "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --baseline "$d/traces.jsonl" --challenger "$d/traces.jsonl" \
+  --retriever retrieve --candidate-span search --metrics \
+  --max-ndcg-drop 0 --max-p95-ms 25
+```
+
+The example recovers two of three targets in search and one in the
+final results. Its timings come from instrumenting a small fixture.
+The `metrics` object on stdout and in the HTML summary covers **all**
+queries, even with `--html-limit`. Each query with at least one live
+label counts equally in the averages. Only visible revisions earn
+credit. A stale hit still occupies its rank. An empty response to a
+judged query scores zero. Without a judged query the averages are null.
+
+| Field on each side | What it measures |
+| --- | --- |
+| `recall` | Fraction of live relevant IDs returned in the top k |
+| `mrr` | Mean reciprocal rank of the first relevant hit, with misses scoring zero |
+| `ndcg` | Normalized discounted cumulative gain. Each relevant hit at rank r earns 1 / log₂(r + 1). Divide the sum by the ideal score for up to k live relevant IDs, even for a short response |
+| `candidate_recall` | Fraction of live relevant IDs found anywhere in the candidate pool, or null without that pool |
+
+`metrics.judged_queries` is the quality denominator. `metrics.regressions`
+counts queries with a lower score on each measure. Comparing candidate
+recall requires both pools. Use `--jsonl` to inspect each judged side's
+`metrics`, including its `reciprocal_rank` and, when logged, the IDs and
+ranks of `candidate_targets`. These include relevant documents outside
+the exact vector top k. Python callers get the same per-query fields
+with `iter_compare(..., metrics=True)`.
+
+In each judged row, `lost_labels` lists the live relevant documents
+returned only by the baseline. This catches a swap between two relevant
+documents even when recall and the first relevant rank stay flat.
+`metrics.lost_labels` counts these losses across queries. The same ID
+lost on two queries counts twice. If challenger candidates are logged,
+the summary separates documents missing from the pool from documents
+dropped during final selection. Otherwise both counts are null.
+
+`latency_ns` and `candidate_latency_ns` report the number of paired
+calls (`queries`) and p50, p95 and p99 in integer nanoseconds. Each
+stage includes queries with durations on **both** sides, even without
+labels. Sort each side separately and take rank ⌈p × count / 100⌉,
+starting at one. Without paired spans the percentiles are null. A
+nested retriever can include candidate search time. Adding the two
+durations would count that time twice.
+
+### Skip exact vector search on repeated evaluations
+
+Use `--judged-only` when your decision depends on relevance labels
+and latency. It enables `--metrics` and skips scoring the corpus
+against each query. For example, run the two logged retrievers on
+the same roster with one reusable [document archive](archive.md).
+
+```sh
+d=examples/retrieval
+out=$(mktemp -d)
+revision-archive build "$d/documents.jsonl" "$out/docs.ri" --dimension 2
+revision-compare "$out/docs.ri" "$d/queries.jsonl" --archive --verify -k 2 \
+  --baseline "$d/served.jsonl" --challenger "$d/challenger.jsonl" \
+  --readiness "$d/ready.jsonl" --judged-only --max-target-losses 0 \
+  --html "$out/review.html"
+```
+
+Expect exit 1 for the lost note on `q2`. The comparison checks each
+returned revision at its cutoff and validates query vectors, log
+coverage, candidate membership and any supplied readiness schedule.
+`--verify` still reads the entire archive to check its integrity.
+At least one query must have a live relevant document. Queries without
+labels still count toward timing and invalid-hit checks.
+
+The results omit `published` and `searchable` overlap, including in
+snapshot summaries. Their Polars columns are null. Gates on published
+or searchable overlap, including `--max-snapshot-drop`, require exact search.
+Keep full comparisons for diagnosing approximate search errors or
+delayed indexing. Python callers can pass `judged_only=True` to
+`iter_compare`.
 
 ## Decide in CI
 
@@ -88,6 +180,13 @@ count can still change the returned documents.
 | `--max-searchable-regressions` | Too many queries regress against the searchable ranking |
 | `--max-target-losses` | Too many queries go from a labeled hit to none |
 | `--max-target-demotions` | Too many retain a hit but the first labeled hit moves down |
+| `--max-ndcg-drop` | The reported mean nDCG falls by more than this absolute difference |
+| `--max-p95-ms` | The challenger's retriever p95 exceeds this many milliseconds |
+
+The last two limits enable `--metrics` automatically. Equality passes.
+The nDCG limit compares the decimal values on stdout and requires a
+judged query. The p95 limit uses the recorded nanoseconds before any
+display rounding. It requires paired retriever spans for every query.
 
 A target is eligible if its ID was live at the cutoff. Only a valid
 revision earns credit. Rank starts at one and includes invalid slots.
@@ -118,13 +217,15 @@ The [million-query benchmark](../benchmarks/rollout.md) measures both log format
 The default command emits summary JSON on stdout. Use `--jsonl` to
 stream the full evidence in roster order and `--by-snapshot` to write
 one summary per group, sorted by label. Inputs can be out of order.
-Temporary SQLite tables index result IDs and aggregate many groups.
+Temporary SQLite tables index result IDs, aggregate many groups and
+order recorded durations for exact percentiles.
 Use a private directory with space for the two logs and any candidate pools.
 All output paths must be new files on filesystems supporting hard links.
 
 HTML includes all queries unless you pass `--html-limit 100`. The limit
 keeps the earliest examples at each priority, starting with invalid
-challenger hits, lost targets, lower overlap, demotions and changed hits.
+challenger hits and lost targets. With `--metrics`, lost labels and lower
+nDCG come next, followed by lower overlap, demotions and changed hits.
 The gates, global counts and JSONL still cover the full roster. The
 explorer's snapshot totals cover just the selected examples. The page
 contains IDs, timings and returned revisions. Treat those as sensitive.

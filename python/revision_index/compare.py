@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from typing import NotRequired, TypedDict
 
+from ._metrics import Ranking, score_ranking
 from .disk import DiskIndex
 from .replay import (
     Evidence,
@@ -26,6 +27,7 @@ class Side(TypedDict):
     candidate_invalid: NotRequired[int]
     span: NotRequired[SpanInfo]
     candidate_span: NotRequired[SpanInfo]
+    metrics: NotRequired[Ranking]
 
 
 class Delta(TypedDict):
@@ -43,22 +45,25 @@ class Change(TypedDict):
     eligible: list[str]
     baseline: Side
     challenger: Side
-    published: Delta
+    published: NotRequired[Delta]
     searchable: NotRequired[Delta]
+    lost_labels: NotRequired[list[str]]
 
 
-def _side(row: Result) -> Side:
+def _side(row: Result, pool: list[Evidence] | None, k: int, metrics: bool) -> Side:
     eligible = set(row["eligible"])
     observed = row["observed"]
-    rank = next(
-        (
-            i
-            for i, hit in enumerate(observed, 1)
-            if hit["status"] == "visible" and hit["id"] in eligible
-        ),
-        None,
+    ranks = (
+        i
+        for i, hit in enumerate(observed, 1)
+        if hit["status"] == "visible" and hit["id"] in eligible
     )
-    side = Side(observed=observed, target_rank=rank)
+    first = next(ranks, None)
+    side = Side(observed=observed, target_rank=first)
+    if metrics and eligible:
+        side["metrics"] = score_ranking(
+            eligible, [first, *ranks] if first is not None else [], pool, k
+        )
     if "span" in row:
         side["span"] = row["span"]
     if "candidate_span" in row:
@@ -88,20 +93,32 @@ def _delta(
     return result
 
 
-def _change(left: Result, right: Result) -> Change:
-    before = {(h["id"], h["revision"]) for h in left["observed"]}
+def _change(left: Result, right: Result, baseline: Side, challenger: Side) -> Change:
     after = {(h["id"], h["revision"]) for h in right["observed"]}
     result = Change(
         id=left["id"],
         cutoff=left["cutoff"],
         snapshot=left["snapshot"],
         eligible=left["eligible"],
-        baseline=_side(left),
-        challenger=_side(right),
-        published=_delta(left["as_of"], right["as_of"], before, after),
+        baseline=baseline,
+        challenger=challenger,
     )
-    if "searchable" in left:
-        result["searchable"] = _delta(left["searchable"], right["searchable"], before, after)
+    if "as_of" in left:
+        before = {(h["id"], h["revision"]) for h in left["observed"]}
+        result["published"] = _delta(left["as_of"], right["as_of"], before, after)
+        if "searchable" in left:
+            result["searchable"] = _delta(
+                left["searchable"], right["searchable"], before, after
+            )
+    if "metrics" in baseline:
+        eligible = set(left["eligible"])
+        result["lost_labels"] = [
+            h["id"]
+            for h in baseline["observed"]
+            if h["status"] == "visible"
+            and h["id"] in eligible
+            and (h["id"], h["revision"]) not in after
+        ]
     return result
 
 
@@ -116,12 +133,17 @@ def iter_compare(
     readiness: Iterable[Readiness] | None = None,
     baseline_candidates: Run | None = None,
     challenger_candidates: Run | None = None,
+    metrics: bool = False,
+    judged_only: bool = False,
 ) -> Iterator[Change]:
     """Yield paired changes in query order. Exhaust the stream to validate coverage.
 
     Both systems must use the same publication and readiness clocks. Set overlap
     requires the exact visible revision. Target rank uses the first visible
     relevant document in the original response, including any invalid slots.
+    With metrics=True each judged side also scores all visible relevant hits.
+    judged_only implies metrics, omits exact rankings and requires a live label
+    on at least one query. Visibility and log validation still cover every row.
     """
     if baseline is None or challenger is None:
         raise ValueError("expected both baseline and challenger runs")
@@ -130,26 +152,35 @@ def iter_compare(
         ("challenger", challenger, challenger_candidates),
     )
     n = 0
+    has_labels = False
     for left, catalog, ready in _references(
-        index, queries, k, batch_size, readiness, include_latest=False
+        index, queries, k, batch_size, readiness, mode="judged" if judged_only else "compare"
     ):
         # Stage diagnosis annotates reference hits in place, independently per run.
         right = left.copy()
-        right["as_of"] = [h.copy() for h in left["as_of"]]
+        if "as_of" in left:
+            right["as_of"] = [h.copy() for h in left["as_of"]]
         if "searchable" in left:
             right["searchable"] = [h.copy() for h in left["searchable"]]
+        sides: list[Side] = []
         for row, (name, run, pool) in zip((left, right), runs, strict=True):
             try:
-                _attach_run(row, catalog, ready, run, pool, k)
+                candidates = _attach_run(row, catalog, ready, run, pool, k)
+                sides.append(_side(row, candidates, k, metrics or judged_only))
             except (ValueError, TypeError) as exc:
                 raise ValueError(f"{name}: {exc}") from exc
         n += 1
-        yield _change(left, right)
+        has_labels = has_labels or bool(left["eligible"])
+        yield _change(left, right, sides[0], sides[1])
     for name, run, pool in runs:
         try:
             _check_coverage(n, run, pool)
         except ValueError as exc:
             raise ValueError(f"{name}: {exc}") from exc
+    if judged_only and not has_labels:
+        raise ValueError(
+            "judged-only comparison requires at least one live relevant document"
+        )
 
 
 class Overlap(TypedDict):
@@ -174,7 +205,7 @@ class Comparison(TypedDict):
     target_gains: int
     target_demotions: int
     target_promotions: int
-    published: Overlap
+    published: NotRequired[Overlap]
     searchable: NotRequired[Overlap]
 
 
@@ -203,8 +234,9 @@ def _counts(row: Change) -> Comparison:
         target_gains=0,
         target_demotions=0,
         target_promotions=0,
-        published=_overlap(),
     )
+    if "published" in row:
+        totals["published"] = _overlap()
     if "searchable" in row:
         totals["searchable"] = _overlap()
     return totals
@@ -225,9 +257,12 @@ def _add_delta(total: Overlap, delta: Delta) -> None:
 
 
 def _add(total: Comparison, row: Change) -> None:
+    if ("published" in total) != ("published" in row):
+        raise ValueError("inconsistent reference ranking coverage")
     if ("searchable" in total) != ("searchable" in row):
         raise ValueError("inconsistent readiness coverage")
-    _add_delta(total["published"], row["published"])
+    if "published" in row:
+        _add_delta(total["published"], row["published"])
     if "searchable" in row:
         _add_delta(total["searchable"], row["searchable"])
     total["queries"] += 1

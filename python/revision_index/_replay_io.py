@@ -130,9 +130,9 @@ def threshold(text: str) -> Decimal:
     try:
         value = Decimal(text)
     except InvalidOperation as exc:
-        raise argparse.ArgumentTypeError("expected a decimal recall threshold") from exc
+        raise argparse.ArgumentTypeError("expected a decimal threshold") from exc
     if not value.is_finite() or not 0 <= value <= 1:
-        raise argparse.ArgumentTypeError("recall threshold must be in [0, 1]")
+        raise argparse.ArgumentTypeError("threshold must be in [0, 1]")
     return value
 
 

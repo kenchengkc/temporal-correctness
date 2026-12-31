@@ -148,6 +148,10 @@ def _diagnose(
                         f"pending vector {h['id']!r} revision {h['revision']} "
                         f"appears in trace for {row['id']!r}"
                     )
+    # A judged-only comparison still checks candidate membership and readiness.
+    if "as_of" not in row:
+        row["stages"] = counts
+        return
     if observed is not None:
         counts["missed_hits"] = 0
 

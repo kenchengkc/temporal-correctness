@@ -11,8 +11,9 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib.resources import files
 from itertools import islice
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
+from ._native import finite_vector
 from ._stages import Outcome, Repair, _diagnose, _ReadyTimes
 from ._stages import Readiness as Readiness
 from ._stages import backfill as backfill
@@ -94,11 +95,11 @@ class Result(TypedDict):
     text: str
     cutoff: str
     snapshot: str
-    visible: int
+    visible: NotRequired[int]
     relevant: list[str]
     eligible: list[str]
     latest: list[Evidence]
-    as_of: list[Evidence]
+    as_of: NotRequired[list[Evidence]]
     searchable: NotRequired[list[Evidence]]
     filtered: list[Evidence]
     observed: NotRequired[list[Evidence]]
@@ -209,6 +210,24 @@ def _validate(q: Query) -> None:
         raise ValueError("duplicate relevant document id")
 
 
+def _query_row(q: Query, catalog: _Catalog) -> Result:
+    """Resolve live labels at this cutoff independently of any vector ranking."""
+    return Result(
+        id=q.id,
+        text=q.text,
+        cutoff=str(q.cutoff),
+        snapshot=q.snapshot or str(q.cutoff),
+        relevant=list(q.relevant),
+        eligible=[
+            key
+            for key in q.relevant
+            if (winner := catalog.winner(key, q.cutoff)) is not None and not winner.deleted
+        ],
+        latest=[],
+        filtered=[],
+    )
+
+
 def _result(
     q: Query,
     now: list[Hit],
@@ -232,22 +251,11 @@ def _result(
 
     if len(then) != min(k, visible):
         raise ArchiveError(f"historical retrieval invariant failed on {q.id!r}")
-    result = Result(
-        id=q.id,
-        text=q.text,
-        cutoff=str(t),
-        snapshot=q.snapshot or str(t),
-        visible=visible,
-        relevant=list(q.relevant),
-        eligible=[
-            key
-            for key in q.relevant
-            if (winner := catalog.winner(key, t)) is not None and not winner.deleted
-        ],
-        latest=latest,
-        as_of=targets(then),
-        filtered=[h for h in latest if h["status"] == "visible"],
-    )
+    result = _query_row(q, catalog)
+    result["visible"] = visible
+    result["latest"] = latest
+    result["filtered"] = [h for h in latest if h["status"] == "visible"]
+    result["as_of"] = targets(then)
     if searchable is not None:
         result["searchable"] = targets(searchable)
     return result
@@ -343,9 +351,9 @@ def _references(
     batch_size: int,
     readiness: Iterable[Readiness] | None,
     *,
-    include_latest: bool,
+    mode: Literal["replay", "compare", "judged"],
 ) -> Iterator[tuple[Result, _Catalog, _ReadyTimes | None]]:
-    """Build the exact rankings once for each query in the roster."""
+    """Validate the roster and build only the rankings requested by the caller."""
     _integer(k, "k", 1, MAX_TICK)
     _integer(batch_size, "batch_size", 1, MAX_TICK)
     catalog = _Catalog(index)
@@ -354,6 +362,7 @@ def _references(
         ledger.execute("CREATE TABLE seen (key TEXT PRIMARY KEY) WITHOUT ROWID")
 
         ready = _ReadyTimes(ledger, catalog, readiness) if readiness is not None else None
+        dimension = index.stats["dimension"]
 
         def prepare() -> Iterator[tuple[Query, bytes]]:
             for q in queries:
@@ -371,7 +380,18 @@ def _references(
         empty = True
         while group := list(islice(items, batch_size)):
             empty = False
-            for row in _batch(index, catalog, group, k, ready, include_latest=include_latest):
+            if mode == "judged":
+                # A full comparison validates these buffers inside the native scorer.
+                for q, vector in group:
+                    if len(vector) != 4 * dimension:
+                        raise ValueError(f"expected dimension {dimension} for {q.id!r}")
+                    if not finite_vector(vector):
+                        raise ValueError(f"non-finite query vector for {q.id!r}")
+                    yield _query_row(q, catalog), catalog, ready
+                continue
+            for row in _batch(
+                index, catalog, group, k, ready, include_latest=mode == "replay"
+            ):
                 yield row, catalog, ready
         if empty:
             raise ValueError("expected at least one query")
@@ -384,12 +404,13 @@ def _attach_run(
     observed: Run | None,
     candidates: Run | None,
     k: int,
-) -> None:
+) -> list[Evidence] | None:
     if observed is not None:
         row["observed"] = _trace(row, catalog, observed, "observed", k)
+    pool = None if candidates is None else _trace(row, catalog, candidates, "candidate")
     if ready is not None or candidates is not None:
-        pool = None if candidates is None else _trace(row, catalog, candidates, "candidate")
         _diagnose(row, ready, pool)
+    return pool
 
 
 def _check_coverage(n: int, observed: Run | None, candidates: Run | None) -> None:
@@ -418,7 +439,7 @@ def iter_replay(
         raise ValueError("candidate results require an observed run")
     n = 0
     for row, catalog, ready in _references(
-        index, queries, k, batch_size, readiness, include_latest=True
+        index, queries, k, batch_size, readiness, mode="replay"
     ):
         _attach_run(row, catalog, ready, observed, candidates, k)
         n += 1

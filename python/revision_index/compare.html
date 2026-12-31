@@ -50,6 +50,14 @@ button:hover:enabled,summary:hover { color: var(--teal); background: #eef5f1 }
 .rates code { font-size: .81rem }
 .metric,.controls,.question,.side,.change,details,#slice { font-size: .875rem }
 .metric p + p { margin-top: 3px }
+#scores { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 18px 36px;
+  border-top: 1px solid var(--rule); padding: 16px 22px; font-size: .875rem; align-items: start }
+#scores table { border-collapse: collapse; width: 100% }
+#scores caption { font-size: 1rem; font-weight: 600; text-align: left; padding-bottom: 5px }
+#scores th,#scores td { text-align: right; font-weight: 400; padding: 4px 0 4px 6px }
+#scores th:first-child { text-align: left; padding-left: 0 }
+#scores thead { color: var(--muted) }
+#scores tbody tr { border-top: 1px solid var(--rule) }
 .controls,.question,summary { padding: 14px 22px }
 .controls { border-bottom: 1px solid var(--rule) }
 .controls .line { gap: 6px }
@@ -60,6 +68,7 @@ button:hover:enabled,summary:hover { color: var(--teal); background: #eef5f1 }
 #failed button:hover { background: #fff0e7 }
 #filters input,#filters select { flex: 1 1 170px; max-width: 100% }
 #filters #search { flex-grow: 1.8; background: #f9faf9 }
+@media (min-width: 741px) { #filters #kind.ranked { flex-basis: 17rem } }
 #position { min-width: 8ch; text-align: center }
 #slice { padding: 8px 22px; color: var(--teal); background: var(--mint) }
 #empty { padding: 30px 22px }
@@ -88,7 +97,8 @@ details p:last-child { margin-bottom: 16px }
 #method summary { padding: 0 0 10px }
 #method p { margin-left: 0 }
 @media (max-width: 900px) {
-  #metrics { grid-auto-flow: row }
+  #metrics,#scores { grid-auto-flow: row }
+  #scores { padding: 14px 16px }
   .metric { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.5fr) minmax(0,1.25fr);
     align-items: center; gap: 10px; padding: 14px 16px }
   .metric + .metric { border: 0; border-top: 1px solid var(--rule) }
@@ -111,6 +121,7 @@ details p:last-child { margin-bottom: 16px }
   details p { margin-inline: 16px }
 }
 @media (max-width: 490px) {
+  #scores { font-size: .8rem }
   .metric { display: block }
   .rates { margin: 8px 0 }
   .rates strong { font-size: 1.85rem }
@@ -143,6 +154,8 @@ details p:last-child { margin-bottom: 16px }
       <span id="invalid"></span>
     </div>
     <div id="metrics"></div>
+    <div id="scores" hidden></div>
+    <p id="lost-labels" style="padding:0 22px 14px;font-size:.875rem" hidden></p>
   </section>
   <section class="panel" aria-label="Explore paired results">
     <div class="controls">
@@ -173,7 +186,7 @@ details p:last-child { margin-bottom: 16px }
         <div id="counts" class="line"></div>
         <p id="labels"></p>
       </div>
-      <ul id="changes" aria-label="Exact revisions lost or gained"></ul>
+      <ul id="changes" aria-label="Revisions lost or gained"></ul>
       <div class="pair">
         <section class="side" aria-label="Baseline" id="baseline"></section>
         <section class="side" aria-label="Challenger" id="challenger"></section>
@@ -188,9 +201,11 @@ details p:last-child { margin-bottom: 16px }
   <details id="method">
     <summary>How to read this comparison</summary>
     <p id="limits"></p>
-    <p>Both runs use the same queries and cutoffs. Published recall counts exact document and revision matches in the historical top k. Searchable recall limits the ranking to revisions whose embeddings were ready. Each rate divides total matches by total reference hits.</p>
-    <p>A query regresses when it recovers fewer reference hits. Equal counts can hide a swap. Lost revisions were returned only by the baseline, gained revisions only by the challenger. A dropped candidate reached the pool but disappeared before serving.</p>
+    <p id="reference-help">Both runs use the same queries and cutoffs. Published recall counts exact document and revision matches in the historical top k. Searchable recall limits the ranking to revisions whose embeddings were ready. Each rate divides total matches by total reference hits.</p>
+    <p><span id="overlap-help">A query regresses when it recovers fewer reference hits. Equal counts can hide a swap. </span>Lost revisions were returned only by the baseline, gained revisions only by the challenger. A dropped candidate reached the pool but disappeared before serving.</p>
     <p>A target is a labeled document visible at the cutoff. Rank is the first valid target’s position in the original list. Invalid hits still occupy a position. Demotions and promotions count only queries with a target hit on both sides.</p>
+    <p id="ranking-help" hidden>Ranking scores average over queries with at least one target. Target recall counts the fraction found. Candidate recall uses the entire logged pool. MRR rewards finding the first target early. nDCG gives credit for every target, with less weight at lower ranks. Declines count queries where the score fell.</p>
+    <p id="timing-help" hidden>Percentiles use queries with a recorded duration on both sides, including queries without targets. At least 95% of measured calls finished by p95. Retriever times can include the candidate search, so the two durations may overlap.</p>
   </details>
 </main>
 <script type="application/json" id="comparison">__COMPARISON_JSON__</script>
@@ -202,7 +217,7 @@ const {queries,summary,failures} = report;
 const count = n => n.toLocaleString("en-US");
 const label = (n,one,many=one+"s") => count(n) + " " + (n === 1 ? one : many);
 const trend = (before,after) => after < before ? "loss" : after > before ? "win" : "";
-const ratings = [["published","Published"]];
+const ratings = summary.published ? [["published","Published"]] : [];
 if (summary.searchable) ratings.push(["searchable","Searchable"]);
 function element(tag,text="",style="") {
   const node = document.createElement(tag);
@@ -221,15 +236,26 @@ function percent(n,total) {
 $("title").textContent = report.title;
 document.title = report.title + " · Revision Index";
 $("meta").textContent = label(summary.queries,"query","queries") + " · k=" + count(report.k);
+if (!summary.published) {
+  $("meta").textContent += " · Judged only · exact search skipped";
+  $("reference-help").textContent = "This comparison checks each returned revision at its query cutoff. Ranking quality uses relevance labels. It does not measure overlap with an exact vector search.";
+  $("overlap-help").hidden = true;
+}
 const reasons = new Map([
   ["challenger_invalid","Invalid challenger hits"], ["max_recall_drop","Published recall drop"],
   ["max_searchable_drop","Searchable recall drop"], ["max_snapshot_drop","Snapshot recall drop"],
   ["max_regressions","Published regressions"], ["max_target_losses","Target losses"],
-  ["max_target_demotions","Target demotions"], ["max_searchable_regressions","Searchable regressions"]
+  ["max_target_demotions","Target demotions"], ["max_searchable_regressions","Searchable regressions"],
+  ["max_ndcg_drop","nDCG drop"], ["max_p95_ms","Challenger p95 (ms)"]
 ]);
 $("decision").classList.toggle("loss",failures.length > 0);
 $("verdict").textContent = failures.length ? label(failures.length,"failed check") : "No failed checks";
-$("checks").textContent = failures.map(key => reasons.get(key) ?? key).join(" · ");
+const notices = failures.filter(key => key !== "max_p95_ms").map(key => reasons.get(key) ?? key);
+if (report.limits.max_p95_ms != null) {
+  const status = failures.includes("max_p95_ms") ? "exceeded" : "met";
+  notices.push("Challenger p95 " + status + " the " + report.limits.max_p95_ms + " ms limit");
+}
+$("checks").textContent = notices.join(" · ");
 $("checks").title = failures.join(", ");
 const rules = Object.entries(report.limits).map(([name,value]) =>
   (reasons.get(name) ?? name) + " ≤ " + value
@@ -269,6 +295,58 @@ if (summary.eligible_queries) {
     ]);
 }
 
+const score = n => n == null ? "—" : n.toFixed(4);
+const ms = ns => ns > 0 && ns < 1000 ? "<0.001" : (Number(ns)/1e6).toFixed(3);
+function table(title,headings) {
+  const grid = element("table");
+  grid.append(element("caption",title));
+  const head = grid.createTHead().insertRow();
+  for (const heading of headings) head.append(element("th",heading));
+  $("scores").append(grid);
+  return grid.createTBody();
+}
+const metrics = summary.metrics;
+if (metrics) {
+  $("scores").hidden = false;
+  const {baseline,challenger,judged_queries,regressions} = metrics;
+  const losses = metrics.lost_labels;
+  if (losses?.documents) {
+    const p = $("lost-labels");
+    p.hidden = false;
+    p.textContent = "Lost " + label(losses.documents,"relevant result") + " across " +
+      label(losses.queries,"query","queries") + ". The first relevant rank stayed the same on " +
+      count(losses.same_first_rank_queries) + " of them.";
+    if (losses.dropped_from_pool != null) p.textContent += " Search missed " +
+      count(losses.missing_from_pool) + " and final selection dropped " + count(losses.dropped_from_pool) + ".";
+  }
+  if (judged_queries) {
+    $("ranking-help").hidden = false;
+    const body = table("Ranking quality · " + label(judged_queries,"judged query","judged queries"),
+      ["Metric","Baseline","Challenger","Declines"]);
+    for (const [key,name] of [["ndcg","nDCG@" + report.k],["mrr","MRR@" + report.k],
+        ["recall","Target recall@" + report.k],["candidate_recall","Candidate recall"]]) {
+      const a = baseline[key], b = challenger[key];
+      if (a == null && b == null) continue;
+      body.insertRow().append(element("th",name),element("td",score(a)),
+        element("td",score(b),a == null || b == null ? "" : trend(a,b)),
+        element("td",regressions[key] == null ? "—" : count(regressions[key])));
+    }
+  }
+  let times;
+  for (const [key,stage] of [["latency_ns","Retriever"],["candidate_latency_ns","Candidates"]]) {
+    for (const [side,name] of [[baseline,"baseline"],[challenger,"challenger"]]) {
+      const t = side[key];
+      if (!t.queries) continue;
+      $("timing-help").hidden = false;
+      times ??= table("Recorded duration · ms",["Stage","p50","p95","p99"]);
+      const coverage = t.queries === summary.queries ? "" : " (" + label(t.queries,"call") + ")";
+      times.insertRow().append(element("th",stage + " · " + name + coverage),
+        element("td",ms(t.p50)),element("td",ms(t.p95)),element("td",ms(t.p99)));
+    }
+  }
+  if (!times && !judged_queries) $("scores").textContent = "No eligible targets or recorded durations.";
+}
+
 const invalid = side => side.observed.some(h => h.status !== "visible");
 const targetLost = q => q.baseline.target_rank != null && q.challenger.target_rank == null;
 const targetDown = q => q.baseline.target_rank != null && q.challenger.target_rank > q.baseline.target_rank;
@@ -276,18 +354,32 @@ const regressed = d => d.after < d.before;
 const swapped = d => d.before === d.after && d.lost.length > 0;
 const filters = [
   ["All examples · losses first",() => true],
-  ["Published regressions",q => regressed(q.published)],
+  ["Published regressions",q => q.published && regressed(q.published)],
   ["Searchable regressions",q => q.searchable && regressed(q.searchable)],
   ["Target losses",targetLost],["Target demotions",targetDown],
   ["Same count, changed hits",q => ratings.some(([key]) => swapped(q[key]))],
   ["Invalid challenger hits",q => invalid(q.challenger)],
   ["Invalid baseline hits",q => invalid(q.baseline)],
   ["Invalid candidates",q => q.baseline.candidate_invalid || q.challenger.candidate_invalid],
-  ["Published improvements",q => q.published.after > q.published.before],
+  ["Published improvements",q => q.published && q.published.after > q.published.before],
   ["Searchable improvements",q => q.searchable && q.searchable.after > q.searchable.before],
   ["Target gains",q => q.baseline.target_rank == null && q.challenger.target_rank != null],
   ["Target promotions",q => q.challenger.target_rank != null && q.challenger.target_rank < q.baseline.target_rank]
 ];
+if (metrics) {
+  $("kind").classList.add("ranked");
+  filters.splice(1,0,
+    ["Lower nDCG",q => q.challenger.metrics?.ndcg < q.baseline.metrics?.ndcg],
+    ["Same first rank, lost label",q => q.baseline.target_rank === q.challenger.target_rank &&
+      q.lost_labels?.length],
+    ["Lower candidate recall",q => q.baseline.metrics?.candidate_recall != null &&
+      q.challenger.metrics.candidate_recall != null &&
+      q.challenger.metrics.candidate_recall < q.baseline.metrics.candidate_recall],
+    ["Challenger at or above p95",q => q.baseline.span && q.challenger.span &&
+      Number.isSafeInteger(metrics.challenger.latency_ns.p95) &&
+      BigInt(q.challenger.span.duration_ns) >= metrics.challenger.latency_ns.p95]
+  );
+}
 for (const [i,[name,test]] of filters.entries()) {
   const n = i ? queries.reduce((sum,q) => sum + Boolean(test(q)),0) : queries.length;
   if (n || !i) $("kind").add(new Option(name + " (" + count(n) + ")",String(i)));
@@ -373,24 +465,38 @@ function renderSide(name,title,side,eligible) {
     $("trace-list").append(line);
   }
 }
-function renderChanges(q) {
+function renderChanges(q,eligible) {
   $("changes").replaceChildren();
   for (const direction of ["lost","gained"]) {
+    const lost = direction === "lost";
+    const source = lost ? q.baseline : q.challenger;
+    const missing = lost ? q.challenger : q.baseline;
     const unique = new Map();
+    function mark(hit,axis) {
+      const id = JSON.stringify([hit.id,hit.revision]);
+      if (!unique.has(id)) unique.set(id,{hit,axes:[]});
+      unique.get(id).axes.push(axis);
+    }
     for (const [key,name] of ratings) {
-      for (const hit of q[key][direction]) {
-        const id = JSON.stringify([hit.id,hit.revision]);
-        if (!unique.has(id)) unique.set(id,{hit,axes:[]});
-        unique.get(id).axes.push(name.toLowerCase());
+      for (const hit of q[key][direction]) mark(hit,name.toLowerCase());
+    }
+    // A labeled result can be outside both exact rankings.
+    if (source.metrics) {
+      const kept = new Set(missing.observed.filter(h => h.status === "visible").map(h => h.id));
+      for (const hit of source.observed) {
+        if (hit.status === "visible" && eligible.has(hit.id) && !kept.has(hit.id)) mark(hit,"target");
       }
     }
     for (const {hit,axes} of unique.values()) {
-      const lost = direction === "lost";
       const row = element("li","","change");
       const who = lost ? "Challenger" : "Baseline";
+      let rank = hit.candidate_rank;
+      if (axes.includes("target") && missing.metrics.candidate_targets) {
+        rank = missing.metrics.candidate_targets.find(t => t.id === hit.id)?.rank ?? null;
+      }
       let why = "did not return it";
-      if (hit.outcome === "dropped") why = "dropped candidate #" + hit.candidate_rank;
-      if (hit.outcome === "missed" && "candidate_rank" in hit) why = "had no matching candidate";
+      if (rank != null) why = "dropped candidate #" + rank;
+      if (rank === null && hit.outcome !== "pending") why = "had no matching candidate";
       row.append(element("span",lost ? "Lost" : "Gained",lost ? "tag loss" : "tag"),
         element("code",hit.id + " #" + hit.revision),
         element("span",who + " " + why + " · " + axes.join(" + "),"muted"));
@@ -421,11 +527,25 @@ function render() {
     $("counts").append(element("b","First target " + rank(a) + " → " + rank(b),
       trend(b ?? Infinity,a ?? Infinity)));
   }
+  const a = q.baseline.metrics, b = q.challenger.metrics;
+  if (a && b) {
+    for (const [key,name] of [["recall","Target recall"],["candidate_recall","Candidate recall"]]) {
+      if (a[key] == null || b[key] == null) continue;
+      $("counts").append(element("b",name + " " + percent(a[key],1) + " → " + percent(b[key],1),
+        trend(a[key],b[key])));
+    }
+    $("counts").append(element("b","nDCG " + score(a.ndcg) + " → " + score(b.ndcg),trend(a.ndcg,b.ndcg)));
+  }
+  if (metrics && q.baseline.span && q.challenger.span) {
+    const left = q.baseline.span.duration_ns, right = q.challenger.span.duration_ns;
+    $("counts").append(element("b","Retriever " + ms(left) + " → " + ms(right) + " ms",
+      trend(BigInt(right),BigInt(left))));
+  }
   $("labels").hidden = !q.eligible.length;
   $("labels").textContent = "Eligible targets · " + q.eligible.join(" · ");
-  renderChanges(q);
   $("trace-list").replaceChildren();
   const eligible = new Set(q.eligible);
+  renderChanges(q,eligible);
   renderSide("baseline","Baseline",q.baseline,eligible);
   renderSide("challenger","Challenger",q.challenger,eligible);
   $("traces").hidden = !$("trace-list").childElementCount;
@@ -440,15 +560,24 @@ function filter() {
     if (name) {
       if (name !== q.snapshot) return false;
       found = true;
-      for (const key of ["before","after","targets"]) group[key] += q.published[key];
+      if (q.published) {
+        for (const key of ["before","after","targets"]) group[key] += q.published[key];
+      } else if (q.eligible.length) {
+        group.targets++;
+        group.before += q.baseline.target_rank != null;
+        group.after += q.challenger.target_rank != null;
+      }
     }
     return test(q) && (!term || matchesTerm(q,term));
   });
   $("slice").hidden = !found;
   if (found) {
     const hits = n => count(n) + "/" + count(group.targets);
-    $("slice").textContent = "Snapshot " + name + (limited ? " · published in selected examples " : " · published across all its queries ") +
-      (group.targets ? hits(group.before) + " → " + hits(group.after) : "· no reference hits");
+    const measure = summary.published ? "published" : "queries with a target hit";
+    const empty = summary.published ? "· no reference hits" : "· no judged queries";
+    $("slice").textContent = "Snapshot " + name + " · " + measure +
+      (limited ? " in selected examples " : " across all its queries ") +
+      (group.targets ? hits(group.before) + " → " + hits(group.after) : empty);
   }
   $("clear").disabled = !name && !term && $("kind").value === "0";
   index = 0;

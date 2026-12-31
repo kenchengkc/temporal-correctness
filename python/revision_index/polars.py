@@ -123,7 +123,7 @@ def comparison_frame(rows: Iterable[Change]) -> pl.DataFrame:
                     h["status"] != "visible" for h in side["observed"]
                 )
             for name, delta in (
-                ("published", row["published"]),
+                ("published", row.get("published")),
                 ("searchable", row.get("searchable")),
             ):
                 if delta is not None:

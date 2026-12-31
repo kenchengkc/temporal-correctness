@@ -8,11 +8,12 @@ import json
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, closing
-from decimal import ROUND_CEILING, Context, Decimal
+from decimal import ROUND_CEILING, Context, Decimal, InvalidOperation
 from itertools import chain
 from pathlib import Path
 
 from ._cli import INPUT_ERRORS
+from ._metrics import Measurement, Metrics
 from ._replay_io import (
     add_inputs,
     load_run,
@@ -43,7 +44,9 @@ def _exceeds_drop(counts: Overlap, maximum: Decimal, name: str) -> bool:
     return context.divide(counts["before"] - counts["after"], counts["targets"]) > maximum
 
 
-def _failures(total: Comparison, args: argparse.Namespace) -> list[str]:
+def _failures(
+    total: Comparison, metrics: Metrics | None, args: argparse.Namespace
+) -> list[str]:
     failures = []
     if total["challenger_invalid"]:
         failures.append("challenger_invalid")
@@ -80,6 +83,22 @@ def _failures(total: Comparison, args: argparse.Namespace) -> list[str]:
             and total["target_demotions"] > args.max_target_demotions
         ):
             failures.append("max_target_demotions")
+    if args.max_ndcg_drop is not None:
+        assert metrics is not None
+        before, after = metrics["baseline"]["ndcg"], metrics["challenger"]["ndcg"]
+        if before is None or after is None:
+            raise ValueError(
+                "nDCG requires a visible relevant document on at least one query"
+            )
+        if Decimal(str(before)) - Decimal(str(after)) > args.max_ndcg_drop:
+            failures.append("max_ndcg_drop")
+    if args.max_p95_ms is not None:
+        assert metrics is not None
+        latency = metrics["challenger"]["latency_ns"]
+        if latency["queries"] != total["queries"] or latency["p95"] is None:
+            raise ValueError("--max-p95-ms requires paired retriever timings on every query")
+        if Decimal(latency["p95"]).scaleb(-6) > args.max_p95_ms:
+            failures.append("max_p95_ms")
     return failures
 
 
@@ -140,16 +159,17 @@ def _priority(row: Change) -> int:
     a, b = row["baseline"]["target_rank"], row["challenger"]["target_rank"]
     if a is not None and b is None:
         return 1
-    axes = [row["published"]]
-    if "searchable" in row:
-        axes.append(row["searchable"])
-    if any(d["after"] < d["before"] for d in axes):
+    old, new = row["baseline"].get("metrics"), row["challenger"].get("metrics")
+    if row.get("lost_labels") or (old and new and new["ndcg"] < old["ndcg"]):
         return 2
-    if a is not None and b is not None and b > a:
+    axes = [d for d in (row.get("published"), row.get("searchable")) if d is not None]
+    if any(d["after"] < d["before"] for d in axes):
         return 3
-    if any(d["lost"] for d in axes):
+    if a is not None and b is not None and b > a:
         return 4
-    return 5
+    if any(d["lost"] for d in axes):
+        return 5
+    return 6
 
 
 def _review(rows: Iterator[Change], limit: int | None) -> tuple[Comparison, list[Change]]:
@@ -195,7 +215,15 @@ def _run(args: argparse.Namespace) -> int:
             readiness=readiness,
             baseline_candidates=left_pool,
             challenger_candidates=right_pool,
+            metrics=args.metrics,
+            judged_only=args.judged_only,
         )
+        measurement = None
+        if args.metrics:
+            measurement = Measurement(
+                resources.enter_context(closing(sqlite3.connect(""))), args.k
+            )
+            changes = measurement.observe(changes)
         if args.jsonl:
             changes = save_rows(staged[args.jsonl], changes)
         if args.by_snapshot:
@@ -205,7 +233,11 @@ def _run(args: argparse.Namespace) -> int:
             total, detail = _review(changes, args.html_limit)
         else:
             total = summarize_changes(changes)
-        failures = _failures(total, args)
+        metrics = measurement.summary() if measurement else None
+        failures = _failures(total, metrics, args)
+        summary: dict[str, object] = dict(total)
+        if metrics is not None:
+            summary["metrics"] = metrics
         count = 0
         examples: list[str] = []
         if args.by_snapshot:
@@ -218,7 +250,7 @@ def _run(args: argparse.Namespace) -> int:
             report = dict(
                 title=args.title,
                 k=args.k,
-                summary=total,
+                summary=summary,
                 failures=failures,
                 queries=detail,
                 limits={
@@ -231,7 +263,7 @@ def _run(args: argparse.Namespace) -> int:
             html = _render(report, "compare.html", "__COMPARISON_JSON__")
             staged[args.html].write_text(html, encoding="utf-8")
         publish(staged)
-    print(json.dumps(dict(**total, failures=failures), sort_keys=True))
+    print(json.dumps(dict(**summary, failures=failures), sort_keys=True))
     return int(bool(failures))
 
 
@@ -239,6 +271,16 @@ def _limit(text: str) -> int:
     value = int(text)
     if value < 0:
         raise argparse.ArgumentTypeError("expected a nonnegative count")
+    return value
+
+
+def _milliseconds(text: str) -> Decimal:
+    try:
+        value = Decimal(text)
+    except InvalidOperation as exc:
+        raise argparse.ArgumentTypeError("expected milliseconds") from exc
+    if not value.is_finite() or value < 0:
+        raise argparse.ArgumentTypeError("milliseconds must be finite and nonnegative")
     return value
 
 
@@ -260,6 +302,16 @@ def main() -> int:
     parser.add_argument(
         "--challenger-candidates", type=Path, help="challenger candidate pool JSONL"
     )
+    parser.add_argument(
+        "--metrics",
+        action="store_true",
+        help="score judged recall, MRR, nDCG and paired MLflow latency percentiles",
+    )
+    parser.add_argument(
+        "--judged-only",
+        action="store_true",
+        help="skip exact vector search and score live relevance labels (implies --metrics)",
+    )
     parser.add_argument("--jsonl", type=Path, help="write all paired changes, one per query")
     parser.add_argument(
         "--by-snapshot",
@@ -276,7 +328,15 @@ def main() -> int:
         help="keep only N examples in the explorer, prioritizing invalid hits and losses",
     )
     gates = parser.add_argument_group(
-        "rollout gates", "Drops are absolute recall differences in [0, 1]. Equality passes."
+        "rollout gates", "Drops are absolute differences in [0, 1]. Equality passes."
+    )
+    gates.add_argument(
+        "--max-ndcg-drop", type=threshold, help="maximum judged nDCG drop (implies --metrics)"
+    )
+    gates.add_argument(
+        "--max-p95-ms",
+        type=_milliseconds,
+        help="maximum challenger retriever p95 in milliseconds (implies --metrics)",
     )
     gates.add_argument(
         "--max-recall-drop", type=threshold, help="maximum published recall drop"
@@ -308,6 +368,22 @@ def main() -> int:
         help="maximum queries where the first relevant hit moves down",
     )
     args = parser.parse_args()
+    if args.judged_only:
+        for option in (
+            "max_recall_drop",
+            "max_searchable_drop",
+            "max_snapshot_drop",
+            "max_regressions",
+            "max_searchable_regressions",
+        ):
+            if getattr(args, option) is not None:
+                parser.error(
+                    f"--{option.replace('_', '-')} is incompatible with --judged-only"
+                )
+    if args.judged_only or args.max_ndcg_drop is not None or args.max_p95_ms is not None:
+        args.metrics = True
+    if args.max_p95_ms is not None and not args.retriever:
+        parser.error("--max-p95-ms requires --retriever and paired MLflow traces")
     if args.verify and not args.archive:
         parser.error("--verify requires --archive")
     if args.html_limit is not None and (not args.html or args.html_limit < 1):
