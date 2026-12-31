@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two filings, 121 seconds apart · Revision Index</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23006a58' stroke-width='3.4'%3E%3Cpath d='M2 24h9v-8h9V8h10'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --ink: #162c29; --muted: #536560; --line: #ced6ce;
+  --green: #006a58; --rust: #a4401b; --paper: #f6f6ef;
+}
+* {box-sizing: border-box}
+body {margin: 0; color: var(--ink); background: var(--paper); font: 16px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums}
+main {width: min(1100px, 100% - 36px); margin: auto; padding: 18px 0 36px}
+header, .split, .steps, .scale {display: flex; justify-content: space-between; align-items: center}
+header {padding-bottom: 10px; border-bottom: 1px solid var(--ink); font-size: 15px}
+header a {padding: 6px 0}
+.brand {display: flex; gap: 9px; align-items: center; letter-spacing: .1em; text-transform: uppercase;
+  font: 600 14px ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace}
+a {color: var(--green); text-underline-offset: 3px}
+h1 {text-wrap: balance; font: 400 clamp(35px, 4.8vw, 58px)/1.08 Georgia, serif; letter-spacing: -.045em;
+  margin: 34px 0 12px}
+p {color: var(--muted); margin: 0}
+.intro {max-width: 730px; font-size: 18px}
+strong {color: var(--ink)}
+.clock {margin: 28px 0 0; padding: 22px clamp(16px, 3vw, 32px) 18px; border: 1px solid var(--line);
+  border-radius: 10px; background: white}
+label {font-weight: 600; color: var(--muted); font-size: 14px}
+output {display: block; font: 600 clamp(29px, 4vw, 36px)/1.2 ui-monospace, monospace;
+  letter-spacing: -.045em}
+.steps {gap: 8px; justify-content: flex-end; flex-wrap: wrap}
+button {color: var(--ink); padding: 9px 14px; font: 550 14px/1.35 system-ui, sans-serif;
+  background: white; border: 1px solid #aabbba; border-radius: 5px; cursor: pointer; min-height: 42px}
+button:hover {background: #edf4ee}
+:focus-visible {outline: 3px solid #008377; outline-offset: 4px}
+.rail {position: relative; margin: 25px 0 2px; padding-bottom: 17px; isolation: isolate}
+.bands {display: flex; border-radius: 5px; overflow: hidden; color: white}
+.bands span {flex: 1; padding: 13px 0; text-align: center; font-size: 15px; font-weight: 600; min-width: 0;
+  background: #435f6b}
+.bands span:nth-child(2) {background: var(--green)}
+.bands span:last-child {background: var(--rust)}
+#marker {position: absolute; top: -8px; bottom: 12px; width: 2px; background: var(--ink);
+  box-shadow: 0 0 0 1px white; pointer-events: none; transform: translateX(-50%);
+  clip-path: polygon(-2px 0, 4px 0, 4px 21%, -2px 21%, -2px 70%, 4px 70%, 4px 100%, -2px 100%)}
+input {position: absolute; bottom: -6px; left: -11px; width: calc(100% + 22px);
+  height: calc(100% + 6px); padding: 0;
+  appearance: none; margin: 0; background: transparent; cursor: ew-resize; z-index: 1}
+input:focus-visible {outline: none}
+.rail:has(input:focus-visible) {outline: 2px solid var(--green); outline-offset: 6px; border-radius: 5px}
+input::-webkit-slider-thumb {appearance: none; width: 22px; height: 22px; background: var(--ink);
+  border: 3px solid white; box-shadow: 0 1px 4px #132e3380; border-radius: 50%; transform: translateY(22px)}
+input::-moz-range-thumb {width: 16px; height: 16px; background: var(--ink);
+  border: 3px solid white; box-shadow: 0 1px 4px #132e3380; border-radius: 50%; transform: translateY(22px)}
+.scale {color: var(--muted); font-size: 14px; padding-top: 6px}
+.scale span {width: 0; display: flex; justify-content: center}
+.scale span:first-child {justify-content: start}
+.scale span:last-child {justify-content: end}
+#context {font-size: 15px; min-height: 1.5em; margin-top: 17px}
+table {border-collapse: collapse; width: 100%; margin: 24px 0 14px; text-align: left}
+td, th {padding: 11px 12px; border-bottom: 1px solid var(--line)}
+thead th {font-size: 14px; font-weight: 550; color: var(--muted)}
+tbody th {font-weight: 500}
+td:last-child, th:last-child {text-align: right}
+tbody tr:first-child {background: #e4f1eb; color: #005247}
+tbody tr:first-child > * {font-weight: 650}
+td:last-child {font-size: 14px}
+td.miss {color: var(--rust)}
+.note {max-width: 825px; font-size: 15px}
+footer {border-top: 1px solid var(--line); margin-top: 26px; padding-top: 16px; font-size: 14px;
+  color: var(--muted)}
+footer a {display: inline-block; padding-block: 5px; margin-right: 12px}
+@media (max-width: 640px) {
+  main {padding-top: 10px}
+  h1 {margin-top: 24px}
+  .intro {font-size: 16px}
+  .split {display: block}
+  .clock {margin-top: 20px; padding-block: 16px}
+  .steps {margin-top: 13px; justify-content: start; gap: 5px; align-items: stretch}
+  button {flex: 1 1 auto; padding: 7px 4px}
+  .scale span:nth-child(2), .scale span:nth-child(5) {visibility: hidden}
+  .bands span {font-size: 14px}
+  table {font-size: 14px; margin-top: 16px}
+  td, th {padding: 10px 4px}
+  #context {min-height: 3em; font-size: 14px}
+}
+</style>
+<main>
+  <header>
+    <div class="brand"><svg width="29" height="25" viewBox="0 0 29 25" fill="none" stroke="#006a58" stroke-width="2.6" aria-hidden="true">
+      <path d="M1 20h8v-8h9V4h9"/><path d="M11 20h7v-8h9" opacity=".45"/>
+    </svg>Revision Index</div>
+    <a href="https://github.com/kenchengkc/temporal-correctness/tree/main/examples/filing_clocks">Data &amp; code</a>
+  </header>
+  <h1>Two filings, 121 seconds apart</h1>
+  <p class="intro">Super Micro Computer filed two quarterly reports (10-Qs) on February 25, 2025. Which was
+    the latest on record? Move the decision time to compare the recorded timestamps with two ways
+    of filling in a missing time.</p>
+  <section class="clock" aria-label="Recorded filing timeline">
+    <div class="split">
+      <div><label for="time">Decision time in New York</label><output for="time" id="stamp">16:48:00</output></div>
+      <div class="steps">
+        <button data-tick="88">First filing</button>
+        <button data-tick="120">16:48</button>
+        <button data-tick="209">Second filing</button>
+      </div>
+    </div>
+    <div class="rail">
+      <div class="bands" aria-label="Latest 2024 quarter on record"></div>
+      <div id="marker"></div>
+      <input id="time" type="range" min="0" max="300" value="120" step="1" aria-describedby="context">
+    </div>
+    <div class="scale" aria-hidden="true"><span>16:46</span><span>16:47</span><span>16:48</span><span>16:49</span><span>16:50</span><span>16:51</span></div>
+    <p id="context" aria-live="polite"></p>
+  </section>
+  <table>
+    <thead><tr><th scope="col">Release time</th><th scope="col">Latest quarter</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Recorded</th><td id="winner">September 2024</td><td id="document">#2221</td></tr>
+      <tr><th scope="row">Midnight</th><td>December 2024</td><td id="early">Differs</td></tr>
+      <tr><th scope="row">End of day</th><td>March 2024</td><td id="late">Differs</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><strong>With dates alone, all three answers are possible.</strong>
+    March was already on record. September arrived at 16:47:28 and December at 16:49:29.
+    Moving both arrivals to the same instant skips September entirely.</p>
+  <footer>
+    Times use recorded acceptance as a proxy. Actual dissemination and indexing may differ.<br>
+    <a href="https://www.sec.gov/Archives/edgar/data/1375365/000137536525000005/0001375365-25-000005-index.htm">September filing</a>
+    <a href="https://www.sec.gov/Archives/edgar/data/1375365/000137536525000006/0001375365-25-000006-index.html">December filing</a>
+    <a href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/bounds.md">How the audit works</a>
+  </footer>
+  <noscript>Enable JavaScript to move the decision time.</noscript>
+</main>
+<script type="application/json" id="reports">
+[
+  {"id":"2223", "quarter":"March", "released":"2024-05-04T00:13:15Z"},
+  {"id":"2221", "quarter":"September", "released":"2025-02-25T21:47:28Z"},
+  {"id":"2220", "quarter":"December", "released":"2025-02-25T21:49:29Z"}
+]
+</script>
+<script>
+const get = id => document.getElementById(id);
+const start = Date.parse("2025-02-25T16:46:00-05:00");
+const reports = JSON.parse(get("reports").textContent).map(report => ({
+  ...report, offset: (Date.parse(report.released) - start) / 1000
+}));
+const time = get("time");
+const end = Number(time.max);
+for (const [i, report] of reports.entries()) {
+  const segment = document.createElement("span");
+  segment.style.flexGrow = (reports[i + 1]?.offset ?? end) - Math.max(0, report.offset);
+  segment.textContent = report.quarter;
+  document.querySelector(".bands").append(segment);
+}
+function compare(id, matches) {
+  get(id).textContent = matches ? "Agrees" : "Differs";
+  get(id).classList.toggle("miss", !matches);
+}
+function render() {
+  const tick = time.valueAsNumber;
+  const report = reports.findLast(r => r.offset <= tick);
+  const stamp = "16:" + (46 + Math.floor(tick / 60)) + ":" + String(tick % 60).padStart(2, "0");
+  time.setAttribute("aria-valuetext", stamp + " Eastern");
+  get("stamp").textContent = stamp;
+  get("marker").style.left = (100 * tick / end) + "%";
+  get("winner").textContent = report.quarter + " 2024";
+  get("document").textContent = "#" + report.id;
+  compare("early", report === reports[2]);
+  compare("late", report === reports[0]);
+  const next = reports.find(r => r.offset > tick);
+  const message = next
+    ? next.quarter + " arrives in " + (next.offset - tick) + (next.offset - tick === 1 ? " second." : " seconds.")
+    : "Both filings are now on record.";
+  get("context").textContent = report.quarter + " is the latest quarter. " + message;
+}
+time.addEventListener("input", render);
+for (const button of document.querySelectorAll("button[data-tick]")) {
+  button.addEventListener("click", () => {
+    time.value = button.dataset.tick;
+    render();
+  });
+}
+render();
+</script>
+</html>

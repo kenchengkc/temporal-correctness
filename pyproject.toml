@@ -12,12 +12,14 @@ description = "Time-travel vector retrieval, RAG evaluation, and point-in-time j
 readme = "README.md"
 
 [project.urls]
+Homepage = "https://kenchengkc.github.io/temporal-correctness/"
 Repository = "https://github.com/kenchengkc/temporal-correctness"
 Documentation = "https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval.md"
 
 [project.scripts]
 revision-audit = "revision_index.audit:main"
 revision-replay = "revision_index.replay_cli:main"
+revision-compare = "revision_index.compare_cli:main"
 revision-archive = "revision_index.archive_cli:main"
 
 [project.optional-dependencies]
@@ -44,6 +46,6 @@ line-length = 94
 select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "faiss.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
+module = ["pyarrow.*", "faiss.*", "mlflow.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
 follow_imports = "skip"
 ignore_missing_imports = true

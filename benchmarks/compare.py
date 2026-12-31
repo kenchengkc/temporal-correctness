@@ -145,6 +145,16 @@ def digest(result: pl.Series) -> str:
     return hashlib.sha256(raw.tobytes()).hexdigest()
 
 
+def peak_process_mib() -> float | None:
+    peak_mib = None
+    if sys.platform.startswith("linux") or sys.platform == "darwin":
+        import resource
+
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak_mib = round(rss / (1024**2 if sys.platform == "darwin" else 1024), 1)
+    return peak_mib
+
+
 def worker(shape: str, dual: bool, method: str, repeats: int) -> dict[str, Any]:
     rows, probes = workload(shape, dual)
     if method == "reference":
@@ -162,12 +172,6 @@ def worker(shape: str, dual: bool, method: str, repeats: int) -> dict[str, Any]:
         if len(result) != len(probes) or digest(result) != checksum:
             raise RuntimeError(f"inconsistent {method} answers")
         del result
-    peak_mib = None
-    if sys.platform.startswith("linux") or sys.platform == "darwin":
-        import resource
-
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        peak_mib = round(rss / (1024**2 if sys.platform == "darwin" else 1024), 1)
     return dict(
         shape=shape,
         clocks=2 if dual else 1,
@@ -177,7 +181,7 @@ def worker(shape: str, dual: bool, method: str, repeats: int) -> dict[str, Any]:
         setup_ms=round(setup, 3),
         median_ms=round(statistics.median(elapsed), 3),
         samples_ms=[round(x, 3) for x in elapsed],
-        peak_process_mib=peak_mib,
+        peak_process_mib=peak_process_mib(),
         digest=checksum,
         stats=stats,
     )

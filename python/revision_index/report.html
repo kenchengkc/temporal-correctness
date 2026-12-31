@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Retrieval replay · Revision Index</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23006a58' stroke-width='3.4'%3E%3Cpath d='M2 24h9v-8h9V8h10'/%3E%3C/svg%3E">
 <style>
 :root {
-  --ink: #142f30; --muted: #526664; --rule: #d7e0dc; --paper: #f4f6f2;
-  --mint: #e7f3ee; --teal: #006456; --rust: #a13f1b;
+  --ink: #162c29; --muted: #536560; --rule: #d7e0dc; --paper: #f6f6ef;
+  --mint: #e7f3ee; --teal: #006a58; --rust: #a4401b;
   --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --hatch: repeating-linear-gradient(130deg,#e4ae91 0 1px,#fff1e7 1px 5px);
 }
@@ -27,12 +28,12 @@ main { width: min(1140px,93%); margin: auto; padding: 20px 0 44px; overflow-wrap
 .bar,.brand,.controls,.query-nav,.tabs,.legend,.hit,.hit-meta { display: flex; align-items: center; gap: 10px }
 .bar { justify-content: space-between; flex-wrap: wrap }
 .mast { padding-bottom: 14px; border-bottom: 1px solid var(--ink) }
-.brand,.eyebrow { font: 600 .74rem/1.4 var(--mono); letter-spacing: .09em; text-transform: uppercase }
-.brand { font-size: .83rem; letter-spacing: .11em }
+.brand,.eyebrow { font: 600 .875rem/1.4 var(--mono); letter-spacing: .09em; text-transform: uppercase }
+.brand { font-size: .875rem; letter-spacing: .11em }
 .eyebrow,.muted,.legend,.metric p,details { color: var(--muted) }
 .intro { padding: 27px 0 22px; gap: 12px 30px }
-h1 { font-size: clamp(1.65rem,3vw,2.25rem); line-height: 1.14; letter-spacing: -.04em }
-#metadata { font: .8rem/1.65 var(--mono) }
+h1 { font: 400 clamp(1.9rem,3.6vw,2.75rem)/1.1 Georgia,"Times New Roman",serif; letter-spacing: -.04em }
+#metadata { font: .875rem/1.65 var(--mono) }
 .panel { background: white; border: 1px solid #ccd7d3; border-radius: 12px; box-shadow: 0 2px 3px #13312603 }
 .overview { display: grid; grid-template-columns: minmax(285px, .95fr) minmax(0, 2fr) }
 .metric,.plot { padding: 23px 27px }
@@ -43,17 +44,17 @@ h1 { font-size: clamp(1.65rem,3vw,2.25rem); line-height: 1.14; letter-spacing: -
 .paired .rates { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin-top: 14px }
 .paired .rates div { display: flex; flex-direction: column }
 .paired .rates strong { font-size: clamp(2rem,3.4vw,2.65rem); margin: 3px 0 }
-.paired .rates b,.paired .rates p { font-size: .86rem }
+.paired .rates b,.paired .rates p { font-size: .875rem }
 .paired .rates p { font-family: var(--mono) }
 #observations { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--rule) }
 .alert,.metric .alert { color: var(--rust) }
 h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .plot { min-width: 0 }
-.plot p { font-size: .87rem; margin: 3px 0 12px }
+.plot p { font-size: .875rem; margin: 3px 0 12px }
 #chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(90px,1fr); gap: 3px;
   overflow-x: auto; padding: 5px; margin: -5px; scrollbar-width: thin }
 .bar-button { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; grid-template-rows: auto 72px auto;
-  padding: 6px; gap: 5px; border-radius: 6px; font: .78rem var(--mono); align-items: center }
+  padding: 6px; gap: 5px; border-radius: 6px; font: .8125rem var(--mono); align-items: center }
 .bar-button[aria-pressed=true] { box-shadow: 0 0 0 1px #76ab9e inset; background: var(--mint); color: var(--teal) }
 .stack { height: 100%; width: min(66%,64px); display: flex; flex-direction: column-reverse;
   border-radius: 3px; overflow: hidden; background: #ebefed }
@@ -62,18 +63,18 @@ h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .pending { --paint: repeating-linear-gradient(90deg,#efb654 0 3px,#ffda8b 3px 5px) }
 .missed { --paint: var(--hatch) }
 .dropped { --paint: #9b8fcb }
-.bar-name { min-width: 0; font-size: .78rem; color: var(--muted); width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.bar-name { min-width: 0; font-size: .8125rem; color: var(--muted); width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .bar-button:only-child { grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto 22px; gap: 8px }
 .bar-button:only-child .bar-name { grid-area: 1 / 1; text-align: left }
 .bar-button:only-child b { grid-area: 1 / 2 }
 .bar-button:only-child .stack { grid-area: 2 / 1 / 3 / -1; width: 100%; height: 100%; flex-direction: row }
-.legend { gap: 7px 16px; flex-wrap: wrap; font-size: .8rem; margin-top: 12px }
+.legend { gap: 7px 16px; flex-wrap: wrap; font-size: .875rem; margin-top: 12px }
 .legend span { display: flex; align-items: center; gap: 6px }
 .legend span::before { content: ""; width: 11px; height: 11px; background: var(--paint); border-radius: 2px;
   box-shadow: inset 0 0 0 1px #142f3026 }
 #recovery { grid-column: 1 / -1; display: flex; align-items: center; gap: 36px; padding: 16px 27px;
   border-top: 1px solid var(--rule); background: #f9fbf9; border-radius: 0 0 12px 12px }
-#recovery p { font-size: .85rem; margin-top: 2px; color: var(--muted) }
+#recovery p { font-size: .875rem; margin-top: 2px; color: var(--muted) }
 #recovery > div { flex: 1 }
 #recovery > div:first-child { flex: 1.15 }
 .measure { font-size: .9rem }
@@ -84,7 +85,7 @@ h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
 .plan { display: grid; grid-template-columns: 1fr 1.25fr }
 .forecast,.order { min-width: 0; padding: 18px 24px }
 .forecast { background: #f9fbf9; border-radius: 12px 0 0 12px; border-right: 1px solid var(--rule) }
-.plan p { font-size: .86rem; margin-top: 5px; color: var(--muted) }
+.plan p { font-size: .875rem; margin-top: 5px; color: var(--muted) }
 .ceiling { font-size: 1.75rem; font-weight: 600; letter-spacing: -.04em; margin-top: 6px }
 #ceiling { color: var(--teal) }
 #snapshot-gain { color: var(--teal); font-weight: 600; overflow-wrap: anywhere }
@@ -92,13 +93,13 @@ h2,h3 { font-size: 1.07rem; letter-spacing: -.025em; line-height: 1.3 }
   background: repeating-linear-gradient(to top,#dae3dd 0 1px,transparent 1px 50%) }
 .curve path,.curve line { vector-effect: non-scaling-stroke }
 #budget { display: block; width: 100%; height: 32px; margin: 0; cursor: pointer; accent-color: var(--teal) }
-.forecast label,.order .bar { font-size: .86rem }
+.forecast label,.order .bar { font-size: .875rem }
 .order .bar { gap: 6px; justify-content: start }
 .order h3 { margin-right: auto }
 .order .arrow { height: 32px; width: 32px; min-height: 32px; font-size: 1.15rem }
 #priorities { margin-top: 8px }
 .priority { display: flex; gap: 10px; align-items: baseline; padding: 10px 4px; text-align: left; width: 100%;
-  border-top: 1px solid var(--rule); font: .8rem/1.45 var(--mono) }
+  border-top: 1px solid var(--rule); font: .875rem/1.45 var(--mono) }
 .priority .rank { flex-shrink: 0; text-align: center; min-width: 3ch; border-radius: 3px; background: #eff2ef }
 .priority.selected .rank { color: white; background: var(--teal) }
 .priority strong { margin-left: auto; color: var(--teal); white-space: nowrap }
@@ -118,16 +119,20 @@ svg { flex-shrink: 0 }
 .picker select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer }
 .picker:focus-within { outline: 3px solid #145bb4; outline-offset: 1px }
 .picker:hover { background: var(--paper) }
-#counter { font: .86rem var(--mono); text-align: center; min-width: 9ch; margin: 0 6px }
+#counter { font: .875rem var(--mono); text-align: center; min-width: 9ch; margin: 0 6px }
 .arrow,#reset { border: 1px solid #bccac4; border-radius: 6px; background: white; min-height: 38px }
 .arrow { display: grid; place-items: center; width: 38px }
-#reset { padding: 0 9px; font-size: .82rem; color: var(--teal) }
+#reset { padding: 0 9px; font-size: .875rem; color: var(--teal) }
 .arrow svg, .search svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.7; fill: none }
 .question { padding: 20px 24px; background: #fbfcfa }
 #text { font-size: clamp(1.18rem,2vw,1.43rem); font-weight: 550; line-height: 1.35; letter-spacing: -.022em }
 #context { font-size: .9rem; margin-top: 7px }
 #context b { color: var(--teal); font-weight: 600 }
 #context strong { display: inline-block }
+#trace { margin-top: 9px; font-size: .81rem }
+#trace summary { padding: 3px 0; color: var(--teal) }
+#trace code { user-select: all; overflow-wrap: anywhere; font: .79rem var(--mono); color: var(--ink) }
+#trace p { margin: 5px 0 0 16px }
 #empty { padding: 30px 24px }
 .results { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-top: 1px solid var(--rule) }
 .column + .column { border-left: 1px solid var(--rule) }
@@ -139,7 +144,7 @@ svg { flex-shrink: 0 }
   }
 }
 .column-heading { padding: 11px 20px; min-height: 58px; gap: 8px }
-.column-heading .muted { font-size: .84rem }
+.column-heading .muted { font-size: .875rem }
 .tabs { gap: 1px; background: #eff2ef; border-radius: 7px; padding: 3px }
 .tabs button { font-size: .875rem; font-weight: 500; padding: 5px 10px; border-radius: 5px }
 .tabs button[aria-pressed=true] { background: var(--ink); color: white }
@@ -148,11 +153,11 @@ ul { padding: 0; list-style: none }
 li { padding: 12px 20px; border-top: 1px solid #e4e9e6 }
 li.invalid { background: #fff8f4 }
 .hit { gap: 14px; font-family: var(--mono) }
-.rank { color: var(--muted); font-size: .78rem; min-width: 2ch }
-.id { flex-grow: 1; font-size: .83rem; line-height: 1.45; color: #425754 }
+.rank { color: var(--muted); font-size: .875rem; min-width: 2ch }
+.id { flex-grow: 1; font-size: .875rem; line-height: 1.45; color: #425754 }
 .id b { color: var(--ink); font-weight: 650 }
-.score { text-align: right; font-size: .8rem; min-width: 6ch }
-.hit-meta { margin: 6px 0 0 calc(2ch + 14px); gap: 5px 10px; flex-wrap: wrap; font-size: .77rem; color: var(--muted) }
+.score { text-align: right; font-size: .875rem; min-width: 6ch }
+.hit-meta { margin: 6px 0 0 calc(2ch + 14px); gap: 5px 10px; flex-wrap: wrap; font-size: .875rem; color: var(--muted) }
 .status { border-radius: 4px; padding: 1px 6px; color: var(--teal); background: var(--mint); font-weight: 550 }
 .invalid .status,.missed .status { color: var(--rust); background: #ffe5d5 }
 .unknown .status,.pending .status { color: #674814; background: #f6efd6 }
@@ -164,7 +169,7 @@ summary { padding: 14px 23px; border-radius: 6px; font-weight: 550; color: var(-
 details p { max-width: 85ch; margin: 0 23px 12px; line-height: 1.55 }
 details b { color: var(--ink) }
 #evidence { border-top: 1px solid var(--rule) }
-#evidence p { font-family: var(--mono); font-size: .81rem }
+#evidence p { font-family: var(--mono); font-size: .875rem }
 #method { margin-top: 16px }
 #method summary { padding-left: 0 }
 #method p { margin-left: 0 }
@@ -210,16 +215,13 @@ details b { color: var(--ink) }
   .bar-name { grid-row: 1; grid-column: 1; text-align: left }
   .stack { grid-row: 1; grid-column: 2; width: 100%; height: 13px; flex-direction: row }
   .intro { padding: 17px 0; gap: 7px }
-  #metadata { font-size: .73rem; text-wrap: balance }
+  #metadata { text-wrap: balance }
   .metric { gap: 7px 15px }
   #recovery { display: block; padding: 14px 16px }
-  .measure { display: flex; gap: 10px; align-items: center; margin-top: 9px; font-size: .8rem }
+  .measure { display: flex; gap: 10px; align-items: center; margin-top: 9px; font-size: .875rem }
   .measure .bar { width: 63%; gap: 4px }
-  .measure b { font-size: .79rem }
   .track { flex: 1; margin: 0 }
   .metric strong { font-size: 2.47rem }
-  .metric p { font-size: .87rem }
-  .brand,.eyebrow { font-size: .68rem }
 }
 @media (max-width: 390px) {
   .mast { gap: 5px }
@@ -229,7 +231,7 @@ details b { color: var(--ink) }
   .metric strong { font-size: 2.1rem }
   .controls h2 { font-size: .95rem; max-width: calc(100% - 188px) }
   .query-nav { gap: 2px }
-  #counter { margin: 0 4px; font-size: .8rem }
+  #counter { margin: 0 4px }
 }
 @media (forced-colors: active) {
   .stack { border: 1px solid CanvasText }
@@ -331,6 +333,10 @@ details b { color: var(--ink) }
       <div class="question" aria-live="polite" aria-atomic="true">
         <h3 id="text"></h3>
         <p id="context" class="muted"></p>
+        <details id="trace" hidden>
+          <summary>MLflow trace <code id="trace-id"></code></summary>
+          <div id="spans"></div>
+        </details>
       </div>
       <div class="results">
         <div class="column">
@@ -428,6 +434,10 @@ $("metadata").textContent = [label(queries.length,"query","queries"),
 $("corpus").textContent = "Input rows excluded for unknown availability · " + count(report.unknown);
 
 const traced = queries[0]?.observed != null;
+if (queries.some(q => q.span || q.candidate_span)) {
+  $("search").placeholder = "Find a query, document or trace";
+  $("search").setAttribute("aria-label","Find a query, document, trace or span");
+}
 const paired = queries[0]?.searchable != null;
 const stages = queries[0]?.stages ?? {};
 const readiness = "ready_hits" in stages;
@@ -781,6 +791,18 @@ function render() {
       " latest hits invalid", s.expired ? "alert" : "")," · ",count(q.filtered.length) + " kept after filtering");
     if (s.filtered < q.filtered.length) context.append(", " + count(s.filtered) + " in the as-of top k");
   }
+  const trace = q.span || q.candidate_span;
+  $("trace").hidden = !trace;
+  if (trace) {
+    $("trace-id").textContent = trace.trace_id;
+    $("spans").replaceChildren();
+    for (const [role,span] of [["Observed",q.span],["Candidates",q.candidate_span]]) {
+      if (!span) continue;
+      const line = element("p",role + " · ");
+      line.append(element("code",span.span_id)," · " + count(BigInt(span.duration_ns)) + " ns");
+      $("spans").append(line);
+    }
+  }
   $("query-id").textContent = q.id + " · cutoff " + q.cutoff;
   $("targets").textContent = q.relevant.length
     ? q.relevant.map(id => id + (q.eligible?.includes(id) ? " (visible)" : " (unavailable)")).join(" · ")
@@ -809,6 +831,7 @@ function filter(previous) {
     if (!term) return true;
     const contains = text => text.toLowerCase().includes(term);
     return contains(q.id) || contains(q.text) || q.relevant.some(contains) ||
+      [q.span,q.candidate_span].some(s => s && (contains(s.trace_id) || contains(s.span_id))) ||
       [q.latest,q.as_of,q.searchable ?? [],q.observed ?? []].some(hits => hits.some(h => contains(h.id)));
   });
   const options = document.createDocumentFragment();

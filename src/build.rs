@@ -63,42 +63,17 @@ fn prepare(
     group: &[u32],
     clock: &impl Fn(i64, i64) -> i64,
 ) -> Result<Plan, BuildError> {
-    let get = |i: u32| &rows[i as usize];
-    let mut events: Vec<_> = group
-        .chunk_by(|&a, &b| get(a).event_id == get(b).event_id)
-        .collect();
-    events.sort_unstable_by_key(|ids| {
-        let first = get(ids[0]);
-        (first.event_time, first.event_id)
-    });
-
+    let events = events(rows, group)?;
     let mut times = Vec::with_capacity(events.len());
     let mut unknown = Vec::new();
     let mut updates = Vec::with_capacity(group.len());
     for (rank, ids) in events.into_iter().enumerate() {
-        let time = get(ids[0]).event_time;
+        let time = rows[ids[0] as usize].event_time;
         times.push(time);
-        let mut last = None;
-        for &i in ids {
-            let row = get(i);
-            if row.event_time != time {
-                return Err(BuildError::ChangedTime {
-                    first: ids[0] as usize,
-                    other: i as usize,
-                });
-            }
-            if let Some(prev) = last
-                && get(prev).revision == row.revision
-            {
-                if get(prev) != row {
-                    return Err(BuildError::Conflict {
-                        first: prev as usize,
-                        other: i as usize,
-                    });
-                }
-                continue;
-            }
-            last = Some(i);
+        for copies in ids.chunk_by(|&a, &b| rows[a as usize].revision == rows[b as usize].revision)
+        {
+            let i = copies[0];
+            let row = &rows[i as usize];
             match row.available_at {
                 None => unknown.push(i),
                 Some(avail) => updates.push(Update {
@@ -137,4 +112,42 @@ pub(crate) fn before(steps: &[(i64, u32)], tick: i64) -> u32 {
 
 pub(crate) fn position(target: u32) -> Option<usize> {
     target.checked_sub(1).map(|n| n as usize)
+}
+
+/// Group one entity's sorted (event ID, revision, position) keys in event-time order.
+/// Validate all copies before either exact or interval visibility can hide a row.
+pub(crate) fn events<'a, A: PartialEq>(
+    rows: &[crate::TimedRevision<'_, A>],
+    group: &'a [u32],
+) -> Result<Vec<&'a [u32]>, BuildError> {
+    let get = |i: u32| &rows[i as usize];
+    let mut events: Vec<_> = group
+        .chunk_by(|&a, &b| get(a).event_id == get(b).event_id)
+        .collect();
+    events.sort_unstable_by_key(|ids| {
+        let first = get(ids[0]);
+        (first.event_time, first.event_id)
+    });
+
+    for ids in &events {
+        let first = ids[0];
+        let mut previous = first;
+        for &i in &ids[1..] {
+            if get(i).event_time != get(first).event_time {
+                return Err(BuildError::ChangedTime {
+                    first: first as usize,
+                    other: i as usize,
+                });
+            }
+            if get(previous).revision != get(i).revision {
+                previous = i;
+            } else if get(previous) != get(i) {
+                return Err(BuildError::Conflict {
+                    first: previous as usize,
+                    other: i as usize,
+                });
+            }
+        }
+    }
+    Ok(events)
 }

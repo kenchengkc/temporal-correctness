@@ -11,8 +11,9 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib.resources import files
 from itertools import islice
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
+from ._native import finite_vector
 from ._stages import Outcome, Repair, _diagnose, _ReadyTimes
 from ._stages import Readiness as Readiness
 from ._stages import backfill as backfill
@@ -50,6 +51,34 @@ class Reference:
     revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class RecordedSpan:
+    """A retrieval call with an explicit historical cutoff and a separate wall clock."""
+
+    query_id: str
+    cutoff: int
+    hits: tuple[Reference, ...]
+    trace_id: str
+    span_id: str
+    duration_ns: int
+
+    def info(self) -> SpanInfo:
+        """Return the identifiers and exact elapsed time for a JSON report."""
+        _integer(self.duration_ns, "span duration", 0, MAX_TICK)
+        return SpanInfo(
+            trace_id=self.trace_id, span_id=self.span_id, duration_ns=str(self.duration_ns)
+        )
+
+
+class SpanInfo(TypedDict):
+    trace_id: str
+    span_id: str
+    duration_ns: str
+
+
+Run = Mapping[str, Sequence[Reference] | RecordedSpan]
+
+
 class Evidence(TypedDict):
     id: str
     revision: str
@@ -66,14 +95,16 @@ class Result(TypedDict):
     text: str
     cutoff: str
     snapshot: str
-    visible: int
+    visible: NotRequired[int]
     relevant: list[str]
     eligible: list[str]
     latest: list[Evidence]
-    as_of: list[Evidence]
+    as_of: NotRequired[list[Evidence]]
     searchable: NotRequired[list[Evidence]]
     filtered: list[Evidence]
     observed: NotRequired[list[Evidence]]
+    span: NotRequired[SpanInfo]
+    candidate_span: NotRequired[SpanInfo]
     stages: NotRequired[dict[str, int]]
 
 
@@ -179,6 +210,24 @@ def _validate(q: Query) -> None:
         raise ValueError("duplicate relevant document id")
 
 
+def _query_row(q: Query, catalog: _Catalog) -> Result:
+    """Resolve live labels at this cutoff independently of any vector ranking."""
+    return Result(
+        id=q.id,
+        text=q.text,
+        cutoff=str(q.cutoff),
+        snapshot=q.snapshot or str(q.cutoff),
+        relevant=list(q.relevant),
+        eligible=[
+            key
+            for key in q.relevant
+            if (winner := catalog.winner(key, q.cutoff)) is not None and not winner.deleted
+        ],
+        latest=[],
+        filtered=[],
+    )
+
+
 def _result(
     q: Query,
     now: list[Hit],
@@ -202,22 +251,11 @@ def _result(
 
     if len(then) != min(k, visible):
         raise ArchiveError(f"historical retrieval invariant failed on {q.id!r}")
-    result = Result(
-        id=q.id,
-        text=q.text,
-        cutoff=str(t),
-        snapshot=q.snapshot or str(t),
-        visible=visible,
-        relevant=list(q.relevant),
-        eligible=[
-            key
-            for key in q.relevant
-            if (winner := catalog.winner(key, t)) is not None and not winner.deleted
-        ],
-        latest=latest,
-        as_of=targets(then),
-        filtered=[h for h in latest if h["status"] == "visible"],
-    )
+    result = _query_row(q, catalog)
+    result["visible"] = visible
+    result["latest"] = latest
+    result["filtered"] = [h for h in latest if h["status"] == "visible"]
+    result["as_of"] = targets(then)
     if searchable is not None:
         result["searchable"] = targets(searchable)
     return result
@@ -226,7 +264,7 @@ def _result(
 def _trace(
     row: Result,
     catalog: _Catalog,
-    run: Mapping[str, Sequence[Reference]],
+    run: Run,
     name: str,
     limit: int | None = None,
 ) -> list[Evidence]:
@@ -235,6 +273,19 @@ def _trace(
     refs = run.get(key)
     if refs is None:
         raise ValueError(f"missing {name} results for {key!r}")
+    if isinstance(refs, RecordedSpan):
+        if refs.query_id != key or _time(refs.cutoff) != int(row["cutoff"]):
+            raise ValueError(f"{name} span query id or cutoff mismatch for {key!r}")
+        info = refs.info()
+        if name == "observed":
+            row["span"] = info
+        else:
+            if "span" in row and row["span"]["trace_id"] != info["trace_id"]:
+                raise ValueError(f"candidate and observed traces differ for {key!r}")
+            if "span" in row and row["span"]["span_id"] == info["span_id"]:
+                raise ValueError(f"candidate and observed spans must differ for {key!r}")
+            row["candidate_span"] = info
+        refs = refs.hits
     if isinstance(refs, (str, bytes)) or not isinstance(refs, Sequence):
         raise TypeError(f"expected a sequence of {name} hits")
     if limit is not None and len(refs) > limit:
@@ -259,10 +310,14 @@ def _batch(
     group: list[tuple[Query, bytes]],
     k: int,
     readiness: _ReadyTimes | None,
+    *,
+    include_latest: bool,
 ) -> Iterator[Result]:
     # One question may be asked at many snapshots. A query of the final
     # corpus only needs scoring once per distinct vector in this batch.
-    probes = dict.fromkeys((t, v) for q, v in group for t in (MAX_TICK, q.cutoff))
+    probes = dict.fromkeys((q.cutoff, v) for q, v in group)
+    if include_latest:
+        probes.update(dict.fromkeys((MAX_TICK, v) for _, v in group))
     ticks = [t for t, _ in probes]
     packed = [v for _, v in probes]
     matches: list[tuple[int, list[Hit], list[Hit] | None]]
@@ -284,36 +339,30 @@ def _batch(
             ]
     answers = dict(zip(probes, matches, strict=True))
     for q, vec in group:
-        _, latest, _ = answers[MAX_TICK, vec]
+        latest = answers[MAX_TICK, vec][1] if include_latest else []
         n, exact, searchable = answers[q.cutoff, vec]
         yield _result(q, latest, exact, searchable, n, k, catalog)
 
 
-def iter_replay(
+def _references(
     index: VectorIndex | DiskIndex,
     queries: Iterable[Query],
+    k: int,
+    batch_size: int,
+    readiness: Iterable[Readiness] | None,
     *,
-    k: int = 5,
-    batch_size: int = 128,
-    observed: Mapping[str, Sequence[Reference]] | None = None,
-    readiness: Iterable[Readiness] | None = None,
-    candidates: Mapping[str, Sequence[Reference]] | None = None,
-) -> Iterator[Result]:
-    """Yield query results in order. Exhaust the iterator to validate all inputs.
-
-    An on-disk temporary table tracks query ID uniqueness across batches.
-    The caller owns the observed mapping and any results it chooses to retain.
-    """
+    mode: Literal["replay", "compare", "judged"],
+) -> Iterator[tuple[Result, _Catalog, _ReadyTimes | None]]:
+    """Validate the roster and build only the rankings requested by the caller."""
     _integer(k, "k", 1, MAX_TICK)
     _integer(batch_size, "batch_size", 1, MAX_TICK)
-    if candidates is not None and observed is None:
-        raise ValueError("candidate results require an observed run")
     catalog = _Catalog(index)
     with closing(sqlite3.connect("")) as ledger:
         ledger.execute("PRAGMA cache_size=-2048")
         ledger.execute("CREATE TABLE seen (key TEXT PRIMARY KEY) WITHOUT ROWID")
 
         ready = _ReadyTimes(ledger, catalog, readiness) if readiness is not None else None
+        dimension = index.stats["dimension"]
 
         def prepare() -> Iterator[tuple[Query, bytes]]:
             for q in queries:
@@ -328,26 +377,74 @@ def iter_replay(
                 )
 
         items = prepare()
-        n = 0
+        empty = True
         while group := list(islice(items, batch_size)):
-            n += len(group)
-            for row in _batch(index, catalog, group, k, ready):
-                if observed is not None:
-                    row["observed"] = _trace(row, catalog, observed, "observed", k)
-                if ready is not None or candidates is not None:
-                    pool = (
-                        None
-                        if candidates is None
-                        else _trace(row, catalog, candidates, "candidate")
-                    )
-                    _diagnose(row, ready, pool)
-                yield row
-        if n == 0:
+            empty = False
+            if mode == "judged":
+                # A full comparison validates these buffers inside the native scorer.
+                for q, vector in group:
+                    if len(vector) != 4 * dimension:
+                        raise ValueError(f"expected dimension {dimension} for {q.id!r}")
+                    if not finite_vector(vector):
+                        raise ValueError(f"non-finite query vector for {q.id!r}")
+                    yield _query_row(q, catalog), catalog, ready
+                continue
+            for row in _batch(
+                index, catalog, group, k, ready, include_latest=mode == "replay"
+            ):
+                yield row, catalog, ready
+        if empty:
             raise ValueError("expected at least one query")
-        if observed is not None and len(observed) != n:
-            raise ValueError("unexpected query id in observed run")
-        if candidates is not None and len(candidates) != n:
-            raise ValueError("unexpected query id in candidate run")
+
+
+def _attach_run(
+    row: Result,
+    catalog: _Catalog,
+    ready: _ReadyTimes | None,
+    observed: Run | None,
+    candidates: Run | None,
+    k: int,
+) -> list[Evidence] | None:
+    if observed is not None:
+        row["observed"] = _trace(row, catalog, observed, "observed", k)
+    pool = None if candidates is None else _trace(row, catalog, candidates, "candidate")
+    if ready is not None or candidates is not None:
+        _diagnose(row, ready, pool)
+    return pool
+
+
+def _check_coverage(n: int, observed: Run | None, candidates: Run | None) -> None:
+    if observed is not None and len(observed) != n:
+        raise ValueError("unexpected query id in observed run")
+    if candidates is not None and len(candidates) != n:
+        raise ValueError("unexpected query id in candidate run")
+
+
+def iter_replay(
+    index: VectorIndex | DiskIndex,
+    queries: Iterable[Query],
+    *,
+    k: int = 5,
+    batch_size: int = 128,
+    observed: Run | None = None,
+    readiness: Iterable[Readiness] | None = None,
+    candidates: Run | None = None,
+) -> Iterator[Result]:
+    """Yield query results in order. Exhaust the iterator to validate all inputs.
+
+    An on-disk temporary table tracks query ID uniqueness across batches.
+    The caller owns the observed mapping and any results it chooses to retain.
+    """
+    if candidates is not None and observed is None:
+        raise ValueError("candidate results require an observed run")
+    n = 0
+    for row, catalog, ready in _references(
+        index, queries, k, batch_size, readiness, mode="replay"
+    ):
+        _attach_run(row, catalog, ready, observed, candidates, k)
+        n += 1
+        yield row
+    _check_coverage(n, observed, candidates)
 
 
 def replay(
@@ -356,9 +453,9 @@ def replay(
     *,
     k: int = 5,
     batch_size: int = 128,
-    observed: Mapping[str, Sequence[Reference]] | None = None,
+    observed: Run | None = None,
     readiness: Iterable[Readiness] | None = None,
-    candidates: Mapping[str, Sequence[Reference]] | None = None,
+    candidates: Run | None = None,
     title: str = "Historical retrieval",
     versions: Mapping[str, str] | None = None,
     unix_seconds: bool = False,
@@ -496,12 +593,16 @@ def _accumulate(totals: dict[str, int], q: Result) -> None:
 
 def render_html(report: Report) -> str:
     """Create one offline HTML file. Keep report data inert inside the script element."""
+    return _render(report, "report.html", "__REPORT_JSON__")
+
+
+def _render(report: object, filename: str, marker: str) -> str:
     raw = json.dumps(report, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     escaped = raw.replace("&", r"\u0026").replace("<", r"\u003c").replace(">", r"\u003e")
-    template = files("revision_index").joinpath("report.html").read_text(encoding="utf-8")
-    if template.count("__REPORT_JSON__") != 1:
+    template = files("revision_index").joinpath(filename).read_text(encoding="utf-8")
+    if template.count(marker) != 1:
         raise RuntimeError("invalid report template")
-    return template.replace("__REPORT_JSON__", escaped)
+    return template.replace(marker, escaped)
 
 
 def _labels(title: str, versions: Mapping[str, str] | None) -> dict[str, str]:

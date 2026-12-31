@@ -13,20 +13,14 @@ from revision_index.retrieval import Document, VectorIndex
 
 from examples.minilm import write_jsonl
 
-from .faiss_run import Row, _matrix, _read, _snapshot
+from .faiss_run import Row, _build_index, _matrix, _read, _snapshot
 
 
 def _search(
     live: list[Row], questions: list[Row], probes: int = 0
 ) -> dict[str, list[Reference]]:
     """Rebuild Faiss from scratch. Zero probes selects the exhaustive control."""
-    vectors = _matrix(live)
-    index = faiss.IndexFlatIP(vectors.shape[1])
-    if probes:
-        index = faiss.IndexIVFFlat(index, vectors.shape[1], 8, faiss.METRIC_INNER_PRODUCT)
-        index.train(vectors)
-        index.nprobe = probes
-    index.add(vectors)
+    index = _build_index(_matrix(live), nprobe=probes or None)
     _, labels = index.search(_matrix(questions), 5)
     if (labels < 0).any():
         raise RuntimeError("Faiss returned fewer than five hits")

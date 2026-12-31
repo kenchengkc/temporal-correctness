@@ -4,23 +4,26 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable
 from contextlib import ExitStack, closing
-from decimal import ROUND_FLOOR, Context, Decimal, InvalidOperation
-from itertools import chain
+from decimal import ROUND_FLOOR, Context, Decimal
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from ._cli import INPUT_ERRORS, _object, _rows, read_documents, read_queries
+from ._cli import INPUT_ERRORS, _object
+from ._replay_io import (
+    add_inputs,
+    load_run,
+    open_panel,
+    publish,
+    save_rows,
+    stage_outputs,
+    threshold,
+)
 from ._stages import _Plan
 from .buckets import summarize_by_time
-from .disk import DiskIndex
 from .replay import (
-    Readiness,
-    Reference,
     Result,
     _labels,
     iter_replay,
@@ -29,50 +32,6 @@ from .replay import (
     summarize,
     summarize_results,
 )
-from .retrieval import VectorIndex
-
-
-class _Trace(Mapping[str, list[Reference]]):
-    """Temporary disk-backed lookup. A run need not be in query order."""
-
-    def __init__(self, db: sqlite3.Connection, path: Path):
-        self.db = db
-        db.execute("PRAGMA cache_size=-2048")
-        db.execute("CREATE TABLE run(key TEXT PRIMARY KEY,hits TEXT) WITHOUT ROWID")
-        self.size = 0
-        for row in _rows(path):
-            if row.keys() != {"id", "hits"} or not isinstance(row["hits"], list):
-                raise ValueError("run rows require id and hits array")
-            key = row["id"]
-            if not isinstance(key, str) or not key:
-                raise ValueError("expected a nonempty run query id")
-            try:
-                db.execute(
-                    "INSERT INTO run VALUES (?,?)",
-                    (key, json.dumps(row["hits"], allow_nan=False, separators=(",", ":"))),
-                )
-            except sqlite3.IntegrityError as e:
-                raise ValueError(f"duplicate run query id {key!r}") from e
-            self.size += 1
-
-    def __getitem__(self, key: str) -> list[Reference]:
-        row = self.db.execute("SELECT hits FROM run WHERE key=?", (key,)).fetchone()
-        if row is None:
-            raise KeyError(key)
-        return [Reference(**hit) for hit in json.loads(row[0])]
-
-    def __iter__(self) -> Iterator[str]:
-        return (key for (key,) in self.db.execute("SELECT key FROM run"))
-
-    def __len__(self) -> int:
-        return self.size
-
-
-def _save_rows(path: Path, rows: Iterable[Result]) -> Iterator[Result]:
-    with path.open("x", encoding="utf-8") as f:
-        for row in rows:
-            print(json.dumps(row, allow_nan=False, separators=(",", ":")), file=f)
-            yield row
 
 
 def _save_plan(path: Path, rows: Iterable[Result]) -> dict[str, int]:
@@ -83,16 +42,6 @@ def _save_plan(path: Path, rows: Iterable[Result]) -> dict[str, int]:
             for repair in plan.repairs():
                 print(json.dumps(repair, separators=(",", ":")), file=f)
         return totals
-
-
-def _threshold(text: str) -> Decimal:
-    try:
-        value = Decimal(text)
-    except InvalidOperation as exc:
-        raise argparse.ArgumentTypeError("expected a decimal recall threshold") from exc
-    if not value.is_finite() or not 0 <= value <= 1:
-        raise argparse.ArgumentTypeError("recall threshold must be in [0, 1]")
-    return value
 
 
 def _below(hits: int, expected: int, minimum: Decimal) -> bool:
@@ -122,35 +71,9 @@ def _save_buckets(
     return dict(totals), failed
 
 
-def _publish(staged: dict[Path, Path]) -> None:
-    # Each link publishes a closed file without overwriting another writer.
-    # Two outputs are separate links. Roll back ours if the second one fails.
-    def undo(path: Path, source: Path) -> None:
-        if path.exists() and not path.is_symlink() and path.samefile(source):
-            path.unlink(missing_ok=True)
-
-    with ExitStack() as cleanup:
-        for path, source in staged.items():
-            os.link(source, path)
-            cleanup.callback(undo, path, source)
-        cleanup.pop_all()
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("documents", type=Path, help="JSONL, Parquet or archive path")
-    parser.add_argument(
-        "--parquet",
-        action="store_true",
-        help="read queries and any unarchived documents from Parquet",
-    )
-    parser.add_argument("--archive", action="store_true", help="read a revision-archive file")
-    parser.add_argument(
-        "--verify", action="store_true", help="fully verify --archive before querying"
-    )
-    parser.add_argument(
-        "--batch-size", type=int, default=128, help="questions per batch (128)"
-    )
+    add_inputs(parser)
     parser.add_argument(
         "--jsonl", type=Path, help="stream one result per line instead of a full report"
     )
@@ -162,16 +85,14 @@ def main() -> int:
     )
     parser.add_argument(
         "--min-bucket-recall",
-        type=_threshold,
+        type=threshold,
         help="require this exact-set recall in every occupied bucket",
     )
-    parser.add_argument("queries", type=Path, help="historical queries in JSONL or Parquet")
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--run", type=Path, help="check an observed run, fail on invalid hits"
     )
-    parser.add_argument(
-        "--readiness", type=Path, help="first searchable tick per published vector (JSONL)"
-    )
+    source.add_argument("--mlflow", type=Path, help="read MLflow Trace.to_json() lines")
     parser.add_argument(
         "--candidates", type=Path, help="candidate pool before final selection (JSONL)"
     )
@@ -180,15 +101,14 @@ def main() -> int:
     )
     parser.add_argument(
         "--min-recall",
-        type=_threshold,
-        help="minimum micro recall of exact as-of hits for --run",
+        type=threshold,
+        help="minimum micro recall of exact as-of hits",
     )
     parser.add_argument(
         "--min-searchable-recall",
-        type=_threshold,
+        type=threshold,
         help="minimum micro recall of the exact top k among ready revisions",
     )
-    parser.add_argument("-k", "--k", type=int, default=5, help="maximum hits per query")
     parser.add_argument("--title", default="Historical retrieval")
     parser.add_argument(
         "--versions", type=Path, help="JSON mapping revision numbers to labels"
@@ -197,12 +117,21 @@ def main() -> int:
     parser.add_argument("--html", type=Path, help="write a new offline report")
     parser.add_argument("--out", type=Path, help="write a new JSON report")
     args = parser.parse_args()
-    if args.min_recall is not None and not args.run:
-        parser.error("--min-recall requires --run")
-    if args.min_searchable_recall is not None and not (args.run and args.readiness):
-        parser.error("--min-searchable-recall requires --run and --readiness")
-    if args.candidates and not args.run:
-        parser.error("--candidates requires --run")
+    recorded = args.run or args.mlflow
+    if args.mlflow and not args.retriever:
+        parser.error("--mlflow requires --retriever")
+    if not args.mlflow and (args.retriever is not None or args.candidate_span is not None):
+        parser.error("--retriever and --candidate-span require --mlflow")
+    if args.candidate_span is not None and args.candidates:
+        parser.error("choose --candidates or --candidate-span")
+    if args.min_recall is not None and not recorded:
+        parser.error("--min-recall requires --run or --mlflow")
+    if args.min_searchable_recall is not None and not (recorded and args.readiness):
+        parser.error(
+            "--min-searchable-recall requires --readiness and either --run or --mlflow"
+        )
+    if args.candidates and not recorded:
+        parser.error("--candidates requires --run or --mlflow")
     if args.backfill and not args.readiness:
         parser.error("--backfill requires --readiness")
     if args.verify and not args.archive:
@@ -212,8 +141,8 @@ def main() -> int:
         parser.error("choose --jsonl, --by-time, --backfill or full report outputs")
     if args.bucket_ticks is not None and (not args.by_time or args.bucket_ticks < 1):
         parser.error("--bucket-ticks requires --by-time and a positive width")
-    if args.min_bucket_recall is not None and (not args.by_time or not args.run):
-        parser.error("--min-bucket-recall requires --by-time and --run")
+    if args.min_bucket_recall is not None and (not args.by_time or not recorded):
+        parser.error("--min-bucket-recall requires --by-time and either --run or --mlflow")
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
     try:
@@ -225,46 +154,20 @@ def main() -> int:
 def _run(args: argparse.Namespace) -> int:
     stream_path = args.jsonl or args.by_time or args.backfill
     failed_bucket = False
-    paths = [p for p in (args.html, args.out, stream_path) if p]
-    if len(set(paths)) != len(paths):
-        raise ValueError("output paths must differ")
-    for path in paths:
-        if path.is_symlink() or path.exists() or not path.parent.is_dir():
-            raise ValueError(f"expected a new file in an existing directory: {path}")
     with ExitStack() as resources:
-        it = read_queries(args.queries, parquet=args.parquet)
-        first = next(it, None)
-        if first is None:
-            raise ValueError("empty query file")
-        queries = chain([first], it)
-        index: DiskIndex | VectorIndex
-        if args.archive:
-            index = resources.enter_context(DiskIndex(args.documents))
-            if args.verify:
-                index.verify()
-        else:
-            rows = read_documents(args.documents, parquet=args.parquet)
-            index = VectorIndex(rows, dimension=len(list(first.vector)))
-
-        def load_trace(path: Path | None) -> _Trace | None:
-            if path is None:
-                return None
-            db = resources.enter_context(closing(sqlite3.connect("")))
-            return _Trace(db, path)
-
-        trace = load_trace(args.run)
-        candidates = load_trace(args.candidates)
-        readiness = (
-            (Readiness(**row) for row in _rows(args.readiness)) if args.readiness else None
-        )
+        staged = stage_outputs(resources, args.html, args.out, stream_path)
+        index, queries, readiness = open_panel(resources, args)
+        trace = candidates = None
+        if args.run or args.mlflow:
+            trace, candidates = load_run(
+                resources,
+                args.run or args.mlflow,
+                args.candidates,
+                args.retriever,
+                args.candidate_span,
+            )
         labels = _object(args.versions.read_text("utf-8")) if args.versions else None
         _labels(args.title, labels)
-        staged = {}
-        for path in paths:
-            tmp = resources.enter_context(
-                TemporaryDirectory(dir=path.parent, prefix=".revision-report-")
-            )
-            staged[path] = Path(tmp) / "report"
 
         if args.html or args.out:
             report = replay(
@@ -306,14 +209,14 @@ def _run(args: argparse.Namespace) -> int:
                 )
             else:
                 if args.jsonl:
-                    results = _save_rows(staged[args.jsonl], results)
+                    results = save_rows(staged[args.jsonl], results)
                 totals = summarize_results(results)
         required = totals["as_of_hits"]
         if args.min_recall is not None and not required:
             raise ValueError("recall undefined with no expected hits")
         if args.min_searchable_recall is not None and not totals["searchable_hits"]:
             raise ValueError("searchable recall undefined with no searchable hits")
-        _publish(staged)
+        publish(staged)
     print(json.dumps(totals, sort_keys=True))
     if failed_bucket or totals.get("observed_invalid"):
         return 1

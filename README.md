@@ -3,55 +3,25 @@
 [![Verify](https://github.com/kenchengkc/temporal-correctness/actions/workflows/verify.yml/badge.svg)](https://github.com/kenchengkc/temporal-correctness/actions/workflows/verify.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-006456)](LICENSE)
 
-**Which documents should your retriever have found when the question was asked?**
+**What was known, and when?**
 
-Revision Index replays a recorded search against two exact rankings.
-**Published** ranks the document versions current at query time.
-**Searchable** ranks only those whose embeddings were ready. The [Rust index](src/retrieval.rs)
-computes both in one pass. Use the [Python audit](python/revision_index/replay.py)
-or CLI to trace missing hits to indexing, candidate search or final selection.
+Data gets revised, filed late and indexed later still. Revision Index replays
+a search or a decision with only what had arrived by that moment. It is a
+[Rust index](src/retrieval.rs) with a Python API and a command line.
 
-[Download the offline demo](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html) · [Audit a run](docs/retrieval.md) · [Contribute](CONTRIBUTING.md)
+In one replay of 30 questions, Faiss found **all 150** of the best matches in
+its index. We had held back 52 new embeddings. Measured against everything
+already published, it found **115 of 150**. The late embeddings explained all
+35 misses.
 
-## A delayed batch in Faiss
+**[See the three replays](https://kenchengkc.github.io/temporal-correctness/)** · [Explore 210 archived queries](https://kenchengkc.github.io/mlflow-trace-archive-bench/retrieval/) · [Use your own logs](docs/retrieval.md#input-contract) · [Run in CI](docs/retrieval.md#run-it-in-ci) · [Contribute](CONTRIBUTING.md)
 
-We replayed 30 questions across seven scikit-learn releases with MiniLM
-and Faiss. We held back 52 embeddings in the last release. Faiss found
-**150/150 searchable hits** on that release, but only **115/150 published
-hits**. Delayed embeddings accounted for all 35 misses.
+## Diagnose three missing hits
 
-[![The release chart and the effect of restoring 15 embeddings](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/05aa1ad2257be1af3a9e7c7910133b3330ad4602/preview.png)](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html)
-
-Open the demo, select **1.7.2** and move the slider to **15**. Restoring
-those embeddings recovered 143 of 150 exact hits, up from 115. We rebuilt
-the index after each repair. With each question held out in turn, the
-same budget recovered 134 hits. [Reproduce the experiment](examples/sklearn_history/FAISS.md).
-
-Search quality can also change while published recall stays flat. On
-[VersionQA](examples/versionqa.md), 25 questions had five pending targets
-and five searchable alternatives. Raising Faiss HNSW `efSearch` from 5 to 10
-improved searchable hits from **90 to 109 out of 125** on those questions.
-Published hits stayed at zero. Both measures compare document IDs and
-revisions with exact search. Neither measures answer quality.
-
-## Replaying revised data
-
-A model trained on the latest payroll numbers sees a different history
-than a model running at the time. In [60 years of US payroll data](examples/payroll),
-later estimates reversed the sign of three-month growth for **41 of 720**
-periods. Comparing only the first and last snapshots would miss 11 of them.
-
-The [Rust window operator](src/windows.rs) computes rolling features from
-the revisions available at each decision. Its [Polars interface](docs/windows.md)
-matched **1,075,680** direct calculations from the original workbook.
-The [nearest-event join](examples/filing_pairs)
-replays 4,689 SEC filing pairs and shows where a backward join picks a
-different quarter. A seven-day limit leaves 301 distant matches empty.
-
-## Try three failures
-
-From a checkout with Python 3.11+ and Rust 1.89+, install in a virtual
-environment. The example needs no model or API key.
+`revision-replay` traces each lost hit to the pipeline stage that dropped it.
+From the repository root, use a Python 3.11+ virtual environment with
+Rust 1.89+ available to build the extension. The [example](examples/retrieval)
+includes the vectors and logs.
 
 ```sh
 python -m pip install .
@@ -61,13 +31,108 @@ revision-replay "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
   --run "$d/served.jsonl" --html diagnosis.html
 ```
 
-Open `diagnosis.html`. The retriever recovered three of six published hits.
-Search missed one ready vector, and final selection dropped another. The
-embedding for revision 2 of `guide` arrived one tick after the last query.
+Open `diagnosis.html`. **Published** ranks the document versions current at
+query time. **Searchable** ranks only those whose embeddings were ready.
+The run recovered three of six published hits. Each query lost one hit
+for a different reason.
 
-Replace `--html diagnosis.html` with `--backfill plan.jsonl` to see which
-miss a backfill could fix. Only `guide` appears in the plan.
-[How the diagnosis works](docs/diagnosis.md).
+| Query | Missing result | What happened |
+| --- | --- | --- |
+| `q1` | `note` revision 1 | Final selection dropped the note from the candidate list. |
+| `q2` | `faq` revision 1 | Candidate search missed a ready vector. |
+| `q3` | `guide` revision 2 | The query ran at tick 6, after publication at 4 and before embedding at 7. |
+
+Replace `--html diagnosis.html` with `--backfill plan.jsonl` to generate a
+[repair plan](docs/diagnosis.md). Only `guide` appears. To test a CI gate,
+replace the HTML option with `--min-recall 0.95`. The command exits 1
+because published recall is 50%.
+
+## Compare two retrievers before rollout
+
+On 210 questions, changing Faiss indexes improved published overlap from
+981 to 983 hits. It also lost the first labeled result on three releases.
+[Inspect those queries](https://kenchengkc.github.io/temporal-correctness/rollout.html)
+or [reproduce the study](examples/sklearn_history/ROLLOUT.md).
+
+Try the same check on the small fixture. Both runs recover three of six
+published hits. The challenger gains the note on `q1` and loses it on
+`q2`, so the command exits 1 and writes the evidence.
+
+```sh
+d=examples/retrieval
+revision-compare "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --baseline "$d/served.jsonl" --challenger "$d/challenger.jsonl" \
+  --readiness "$d/ready.jsonl" --max-recall-drop 0 --max-target-losses 0 \
+  --html review.html
+```
+
+[Set rollout limits, export per-query changes or cap the report size](docs/compare.md).
+In a [million-query benchmark](benchmarks/rollout.md), both synthetic
+runs scored 99%. The paired check caught all 10,000 lost targets.
+
+### Would you ship a faster duplicate search?
+
+On 10,000 [BEIR Quora queries](examples/quora/), searching part of a
+522,931-document index and reranking the candidates improved nDCG@10
+from 0.8755 to 0.8778. The first relevant rank still concealed 72
+queries that lost a labeled duplicate. Of 115 lost documents, 105
+reached the candidate pool. The final selection dropped them.
+
+[Inspect the real MLflow calls](https://kenchengkc.github.io/temporal-correctness/quora.html)
+or [run the quality and latency checks](docs/compare.md#measure-ranking-quality-and-latency).
+Use `--judged-only` when you need relevance scores and trace timings
+without an exhaustive search against the corpus.
+
+### Start from MLflow
+
+Already logging retrieval spans? Replace the `--run` and `--candidates`
+options in the first `revision-replay` example with `--mlflow "$d/traces.jsonl" --retriever retrieve --candidate-span search`.
+Search the offline report by trace ID to find the query and both calls.
+The reader works without a tracking server or the MLflow package.
+
+Query identity matters. Reusing the latest result for each repeated prompt
+in the study below would assign **313 future hits** to earlier queries.
+[Replay the archived traces and check the alignment in Polars](docs/mlflow.md).
+
+## A delayed batch in Faiss
+
+The result above comes from 30 questions replayed across seven scikit-learn
+releases with MiniLM and Faiss. The 52 delayed embeddings belong to the last
+release. Published recall there fell to 76.7% while searchable recall
+stayed at 100%.
+
+[![The release chart and the effect of restoring 15 embeddings](https://raw.githubusercontent.com/kenchengkc/temporal-correctness/05aa1ad2257be1af3a9e7c7910133b3330ad4602/preview.png)](https://kenchengkc.github.io/temporal-correctness/faiss.html)
+
+[Open the report](https://kenchengkc.github.io/temporal-correctness/faiss.html) or
+[download the original offline copy](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html).
+Select **1.7.2** and move the slider to **15**. Restoring those embeddings
+recovered 143 of 150 exact hits, but the same questions chose them. We rebuilt
+the index after each repair. With each question held out in turn, 15 repairs
+recovered 134. [Reproduce the experiment](examples/sklearn_history/FAISS.md).
+
+Search quality can also change while published recall stays flat. On
+[VersionQA](examples/versionqa.md), 25 questions had five pending targets
+and five searchable alternatives. Raising Faiss HNSW `efSearch` from 5 to 10
+improved searchable hits from **90 to 109 out of 125** on those questions.
+Published hits stayed at zero. Both measures compare document IDs and
+revisions with exact search. Neither measures answer quality.
+
+## Which embeddings should we restore first?
+
+In a [six-release simulation](examples/sklearn_history/TRANSFER.md), prioritizing
+APIs from the previous release’s rankings beat random selection by 8.23
+percentage points when the same questions recurred. With questions from
+the target module held out, the edge fell to 0.75 points. Both estimates
+use 15 repairs per release and average over ties.
+
+Run the simulation and the [control for history size](examples/sklearn_history/SIZE_CONTROL.md)
+from the repository root with Python 3.11+. Both replay the saved rankings
+and queues offline without installation.
+
+```sh
+python -m examples.sklearn_history.transfer
+python -m examples.sklearn_history.size_control
+```
 
 ## Search in Python
 
@@ -91,6 +156,38 @@ assert [(h.id, h.revision) for [h] in hits] == [("guide", 1), ("note", 1), ("gui
 The highest released revision wins. A null vector deletes an ID.
 Missing availability excludes a revision. Search orders visible documents
 by inner product, breaking ties by ID. Normalize both sides for cosine similarity.
+
+## When a release date loses the time
+
+Two Super Micro Computer 10-Qs arrived two minutes apart. At 16:48,
+rounding both times to midnight chose the December report. Rounding to
+day end chose March. **The recorded answer was September.**
+
+[Move the decision clock](https://kenchengkc.github.io/temporal-correctness/filings.html),
+[replay 5,701 filings](examples/filing_clocks) or [audit your own data](docs/bounds.md).
+The Rust algorithm finds how many source revisions can win and whether
+a particular claim is certain, ambiguous or impossible.
+
+## Replaying revised data
+
+A model trained on the latest payroll numbers sees a different history
+than a model running at the time. In [60 years of US payroll data](examples/payroll),
+later estimates reversed the sign of three-month growth for **41 of 720**
+periods. Comparing only the first and last snapshots would miss 11 of them.
+
+The [Rust window operator](src/windows.rs) computes rolling features from
+the revisions available at each decision. Its [Polars interface](docs/windows.md)
+matched **1,075,680** direct calculations from the original workbook.
+The [nearest-event join](examples/filing_pairs)
+replays 4,689 SEC filing pairs and shows where a backward join picks a
+different quarter. A seven-day limit leaves 301 distant matches empty.
+
+## Work offline
+
+Each replay is a single HTML file that makes no network requests. Download the
+[GDP releases](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/docs/replay.html),
+[filing clock](https://github.com/kenchengkc/temporal-correctness/raw/refs/heads/main/examples/filing_clocks/replay.html) or
+[Faiss report](https://github.com/kenchengkc/temporal-correctness/raw/05aa1ad2257be1af3a9e7c7910133b3330ad4602/report.html).
 
 ## Guides
 

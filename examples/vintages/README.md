@@ -91,9 +91,9 @@ python -m examples.vintages.claims gdp-demo
 revision-audit gdp-demo/revisions.parquet gdp-demo/claims.parquet --unit s --out gdp-demo/audit.parquet
 ```
 
-The interactive [replay](../../docs/replay.html) embeds actual index answers
-at each publication boundary. Open the downloaded HTML locally. It makes no
-network requests until you follow a source link. Regenerate it with
+The interactive [replay](https://kenchengkc.github.io/temporal-correctness/gdp.html) embeds actual index answers
+at each publication boundary. [Its source](../../docs/replay.html) is one HTML
+file that makes no network requests until you follow a link. Regenerate it with
 `python -m examples.vintages.snapshot` and check it with the `--check` flag.
 If you have Node.js, Playwright and its Chromium browser installed, run
 `node examples/vintages/check_replay.cjs` to test the controls at three widths.

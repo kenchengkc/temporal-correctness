@@ -19,11 +19,18 @@ __pycache__/
 
 # Outputs from the documented examples
 /.replay-cache/
+/.venv-quora/
+/quora-run/
 /gdp-demo/
 /sklearn-run/
 /versionqa-run/
 /demo.html
 /diagnosis.html
+/traces.html
+/traces.json
+/one-call.jsonl
+/archived.jsonl
+/archived.html
 /plan.jsonl
 /demo.json
 /study.html

@@ -24,6 +24,9 @@ three of five searchable hits.
 
 ## Log the stages
 
+If you record both stages in MLflow, [replay the two spans](mlflow.md)
+from one trace export. The same counts and gates apply.
+
 Use the [usual document and query files](retrieval.md#input-contract).
 For this audit, `available_at` means publication. Resolve edits and
 deletions immediately. A pending edit hides the previous vector. This

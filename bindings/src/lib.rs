@@ -1,5 +1,6 @@
 //! Thin CPython boundary. Data validation that depends on input types or units
 //! is performed by the public Python wrapper. Native builds own no Python objects.
+mod bounds;
 mod retrieval;
 mod scan;
 use pyo3::exceptions::PyValueError;
@@ -249,6 +250,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(retrieval::finite_vector, m)?)?;
     m.add_function(wrap_pyfunction!(window_stats, m)?)?;
     m.add_class::<Native>()?;
+    m.add_function(wrap_pyfunction!(bounds::audit_bounds, m)?)?;
     m.add_class::<scan::Scanner>()?;
     m.add_class::<retrieval::ReadyTimes>()?;
     m.add_class::<retrieval::Vectors>()

@@ -1,0 +1,349 @@
+<!doctype html>
+<!-- Built from pages/index.html. Run python -m pages.build to refresh the numbers. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Revision Index · What was known, and when?</title>
+<meta name="description" content="Replay a search or a decision with only the data that had arrived by that moment. Three worked examples from GDP releases, SEC filings and a Faiss index.">
+<link rel="canonical" href="https://kenchengkc.github.io/temporal-correctness/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kenchengkc.github.io/temporal-correctness/">
+<meta property="og:title" content="Revision Index · What was known, and when?">
+<meta property="og:description" content="Replay a search or a decision with only the data that had arrived by that moment.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23006a58' stroke-width='3.4'%3E%3Cpath d='M2 24h9v-8h9V8h10'/%3E%3C/svg%3E">
+<style>
+:root {
+  --paper: #f6f6ef; --card: #fffefa; --ink: #162c29; --muted: #536560; --rule: #ced6ce;
+  --teal: #006a58; --copper: #a4401b;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --serif: Georgia, "Times New Roman", serif;
+}
+* { box-sizing: border-box }
+h1, h2, p, figure { margin: 0 }
+body { margin: 0; background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums;
+  font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
+main { width: min(1100px, 100% - 64px); margin: auto; padding: 26px 0 46px }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: #879992 }
+a:hover { text-decoration-color: currentColor }
+:focus-visible { outline: 3px solid #145bb4; outline-offset: 4px }
+.mast { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding-bottom: 15px; border-bottom: 1px solid var(--ink) }
+.brand { display: flex; gap: 9px; align-items: center; font: 600 14px var(--mono);
+  letter-spacing: .1em; text-transform: uppercase; white-space: nowrap }
+.mast nav { display: flex; gap: 24px; font-size: 15px; color: var(--muted) }
+.mast nav a { text-decoration: none; padding: 6px 0 }
+.mast nav a:hover { text-decoration: underline }
+.intro { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 48px; align-items: end;
+  padding: 46px 0 40px }
+h1 { font: 400 72px/1 var(--serif); letter-spacing: -.047em }
+h1 i { color: var(--teal) }
+.intro p { color: #374c47; font-size: 17.5px }
+.case, .use { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 48px; align-items: center }
+.case { padding: 38px 0 42px; border-top: 1px solid var(--rule) }
+h2 { font: 400 34px/1.1 var(--serif); letter-spacing: -.035em; text-wrap: balance }
+h2 ~ p { margin-top: 13px; color: #3f544f; font-size: 16.5px }
+.open { display: inline-block; margin-top: 16px; font-weight: 600; font-size: 16px; color: var(--teal) }
+.board { background: var(--card); border: 1px solid #bcc8bf; border-radius: 10px; padding: 20px 24px }
+figcaption { margin-top: 14px; font-size: 14.5px; color: var(--muted); text-wrap: pretty }
+
+.pair { display: flex; justify-content: space-between; gap: 18px; margin-bottom: 12px;
+  font-size: 14.5px; color: var(--muted) }
+.pair strong { display: block; font: 400 40px/1.1 var(--serif); letter-spacing: -.04em }
+.pair div:first-child strong { color: var(--teal) }
+.pair div:last-child { text-align: right }
+.pair .differs { color: var(--copper) }
+#gdp { display: block; width: 100%; height: 214px }
+input[type=range] { appearance: none; -webkit-appearance: none; display: block; width: 100%;
+  height: 40px; margin: 0; background: none; cursor: pointer; touch-action: pan-y }
+input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: #c7d0c9 }
+input::-moz-range-track { height: 4px; border-radius: 4px; background: #c7d0c9 }
+input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -9px;
+  background: var(--teal); border: 3px solid white; border-radius: 50%; outline: 1px solid var(--teal) }
+input::-moz-range-thumb { width: 16px; height: 16px; background: var(--teal);
+  border: 3px solid white; border-radius: 50%; outline: 1px solid var(--teal) }
+input:focus-visible { outline: none }
+input:focus-visible::-webkit-slider-thumb { outline: 3px solid #145bb4 }
+input:focus-visible::-moz-range-thumb { outline: 3px solid #145bb4 }
+
+.rail { position: relative; margin-top: 26px }
+.bands { display: flex; height: 42px; border-radius: 4px; overflow: hidden; color: white;
+  font-weight: 600; font-size: 15px }
+.bands span { flex-basis: 0; min-width: 0; display: grid; place-items: center; background: #455f6b }
+.bands span:nth-child(2) { background: var(--teal) }
+.bands span:nth-child(3) { background: var(--copper) }
+.pin { position: absolute; top: -8px; bottom: -8px; width: 2px; margin-left: -1px; background: var(--ink) }
+.pin b { position: absolute; top: -22px; left: 50%; transform: translateX(-50%); font: 600 14px var(--mono) }
+.ticks { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); margin-top: 14px }
+.ticks span { width: 0; display: flex; justify-content: center }
+.ticks span:first-child { justify-content: start }
+.ticks span:last-child { justify-content: end }
+.answers { display: grid; grid-template-columns: repeat(3, 1fr); margin: 16px 0 0; font-size: 14.5px;
+  border-top: 1px solid var(--rule); color: var(--muted) }
+.answers div { padding: 11px 0 0 14px; border-left: 1px solid var(--rule) }
+.answers div:first-child { padding-left: 0; border-left: 0 }
+.answers dd { margin: 0; font-weight: 700; font-size: 17px; color: var(--copper) }
+.answers div:first-child dd { color: var(--teal) }
+
+.count { display: flex; justify-content: space-between; align-items: center; gap: 12px 16px;
+  flex-wrap: wrap; margin-bottom: 15px }
+.count p { font-size: 14.5px; color: var(--muted) }
+.count strong { margin-right: 8px; font: 400 40px/1 var(--serif); letter-spacing: -.04em; color: var(--ink) }
+button { font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: white;
+  border: 1px solid var(--ink); background: var(--ink); border-radius: 6px; padding: 10px 15px;
+  min-height: 44px; cursor: pointer }
+button:hover { background: #2a4541 }
+.dots { display: grid; grid-template-columns: repeat(30, 1fr); gap: 16px 4px }
+.dots span { display: grid; gap: 4px }
+.dots i, .key { aspect-ratio: 1; border-radius: 50%; border: 1.6px solid var(--teal); background: var(--teal) }
+.dots i { transition: background-color .3s, border-color .3s }
+.dots .late, .key.late { background-color: transparent; border-color: var(--copper) }
+.restored .fix, .key.fix { background-color: #a9d3c7; border-color: var(--teal) }
+.key { display: inline-block; width: 13px; margin-right: 6px; vertical-align: -2px }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 14px; font-size: 14.5px }
+
+.use { border-top: 1px solid var(--ink); padding-top: 34px }
+pre { margin: 0; font: 14px/1.7 var(--mono); background: #eaeee6; border-radius: 8px;
+  padding: 18px 22px; overflow: auto }
+footer { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; margin-top: 44px;
+  border-top: 1px solid var(--rule); padding-top: 15px; color: var(--muted); font-size: 14.5px }
+
+@media (max-width: 860px) {
+  main { width: calc(100% - 32px) }
+  .intro, .case, .use { grid-template-columns: minmax(0, 1fr); gap: 22px }
+  h1 { font-size: clamp(38px, 12.2vw, 60px) }
+  .intro { padding: 30px 0 }
+  .board { padding: 16px 14px }
+}
+@media (max-width: 600px) {
+  .mast nav { gap: 16px }
+  .mast nav a:first-child { display: none }
+  .dots { grid-template-columns: repeat(15, 1fr) }
+}
+@media (max-width: 380px) {
+  .brand { font-size: 14px; letter-spacing: .02em; gap: 7px }
+  .mast nav { gap: 12px }
+  .pair { gap: 8px; font-size: 14px; white-space: nowrap }
+  .pair strong { font-size: 34px }
+  .bands { font-size: 14px }
+  .ticks span:nth-child(2), .ticks span:nth-child(5) { visibility: hidden }
+  .answers { grid-template-columns: 1fr }
+  .answers div, .answers div:first-child { display: flex; justify-content: space-between; align-items: center;
+    padding: 9px 0; border-left: 0 }
+  .answers div + div { border-top: 1px solid var(--rule) }
+}
+@media (prefers-reduced-motion: reduce) { .dots i { transition: none } }
+@media (forced-colors: active) {
+  .dots i, .key { forced-color-adjust: none }
+  .pin { background: CanvasText }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="mast">
+    <div class="brand"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke-width="2.6" aria-hidden="true"><path d="M1 17h8v-6h8V5h9" stroke="#006a58"/><path d="M8 18h8v-5h8V8" stroke="#8fc3b3" stroke-width="1.8"/></svg>Revision Index</div>
+    <nav aria-label="Project">
+      <a href="#use">Use it</a>
+      <a href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval-design.md">Method</a>
+      <a href="https://github.com/kenchengkc/temporal-correctness">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="intro">
+    <h1>What was known,<br><i>and when?</i></h1>
+    <p>Data gets revised, filed late and indexed later still. Revision Index replays a decision with only
+      what had arrived by that moment. Here are three times it changes the answer.</p>
+  </div>
+
+  <section class="case" aria-labelledby="gdp-title">
+    <div>
+      <h2 id="gdp-title">GDP in hindsight</h2>
+      <p>On July 15, 2025, the latest U.S. growth figure was {{gdp_known}}. A backtest that joins on
+        quarter end would already use {{gdp_later}}, a number published {{gdp_weeks}} weeks later.</p>
+      <a class="open" href="gdp.html">Open the GDP replay</a>
+    </div>
+    <figure class="board">
+      <div class="pair">
+        <div>Known on <span id="day">Jul 15</span><strong id="known">{{gdp_known}}</strong><span id="known-name">Q1, third estimate</span></div>
+        <div>Joined on quarter end<strong id="later" class="differs">{{gdp_later}}</strong><span id="later-name">Q2, third estimate</span></div>
+      </div>
+      <svg id="gdp" role="img" aria-label="Step chart of the latest U.S. GDP growth estimate after each release in 2025: {{gdp_summary}}. Releases after the decision date are dashed."></svg>
+      <input id="clock" type="range" aria-label="Decision date">
+      <figcaption>Real GDP growth at an annual rate. Drag to move the decision date. The dashed estimates
+        had not been released.</figcaption>
+      <noscript>Enable JavaScript to draw this chart and move the decision date.</noscript>
+    </figure>
+  </section>
+
+  <section class="case" aria-labelledby="filings-title">
+    <div>
+      <h2 id="filings-title">Two filings, {{filing_gap}} seconds apart</h2>
+      <p>Super Micro filed two quarterly reports on the same afternoon. Keep only the date and, at
+        {{filing_clock}}, either rounding rule picks the wrong quarter.</p>
+      <a class="open" href="filings.html">Move the filing clock</a>
+    </div>
+    <figure class="board">
+      <div class="rail" role="img" aria-label="Latest report on record by time. The September report replaces March at {{filing_first}} and December replaces September at {{filing_second}}. The marker is at {{filing_clock}}.">
+        <div class="bands">{{filing_bands}}</div>
+        <div class="pin" style="left:{{filing_pin}}"><b>{{filing_clock}}</b></div>
+      </div>
+      <div class="ticks" aria-hidden="true">{{filing_ticks}}</div>
+      <dl class="answers">
+        <div><dt>Recorded time</dt><dd>{{filing_recorded}}</dd></div>
+        <div><dt>Rounded to midnight</dt><dd>{{filing_midnight}}</dd></div>
+        <div><dt>Rounded to end of day</dt><dd>{{filing_day_end}}</dd></div>
+      </dl>
+      <figcaption>Latest quarter on record, February 25, 2025, New York time. The SEC accepted the two
+        reports at {{filing_first}} and {{filing_second}}.</figcaption>
+    </figure>
+  </section>
+
+  <section class="case" aria-labelledby="faiss-title">
+    <div>
+      <h2 id="faiss-title">Search that looks perfect</h2>
+      <p>We held back {{faiss_held_back}} new embeddings from a scikit-learn docs index, then asked Faiss
+        {{faiss_questions}} questions. It found all {{faiss_searchable_total}} of the best matches it had
+        indexed. Measured against everything already published, it found {{faiss_published}} of
+        {{faiss_total}}.</p>
+      <a class="open" href="faiss.html">Inspect all {{faiss_all_queries}} queries</a>
+      <div><a class="open" href="rollout.html">Compare two Faiss indexes</a></div>
+    </div>
+    <figure class="board">
+      <div class="count">
+        <p aria-live="polite"><strong id="found">{{faiss_published}}</strong>of {{faiss_total}} published matches found</p>
+        <button id="restore" type="button" hidden>Restore {{faiss_repairs}} embeddings</button>
+      </div>
+      <div id="dots" class="dots" role="img" aria-label="Each question's five best published matches. {{faiss_late}} of {{faiss_total}} are missing, spread over {{faiss_affected}} of {{faiss_questions}} questions.">{{faiss_dots}}</div>
+      <p class="legend"><span><i class="key"></i>Found</span><span><i class="key late"></i>Embedding late</span><span><i class="key fix"></i>Restored</span></p>
+      <figcaption>Each column is one question, with its best match on top. Late embeddings explain all
+        {{faiss_late}} misses. Restoring the {{faiss_repairs}} that help these questions most finds
+        {{faiss_repaired}}, but the same questions chose them. With each question held out in turn,
+        {{faiss_repairs}} repairs find <b>{{faiss_held_out}}</b>.</figcaption>
+    </figure>
+  </section>
+
+  <section class="use" id="use" aria-labelledby="use-title">
+    <div>
+      <h2 id="use-title">Audit your own search</h2>
+      <p>A Rust index ranks what was published and what was searchable in one pass, then traces each
+        missing result to its cause. Use it from Python or the
+        <a href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/retrieval.md">command line</a>.
+        Building it takes Python 3.11+ and Rust 1.89+.</p>
+      <a class="open" href="quora.html">Check quality and latency on 10,000 queries</a>
+    </div>
+    <pre tabindex="0" role="region" aria-label="Commands">git clone https://github.com/kenchengkc/temporal-correctness
+cd temporal-correctness/examples/retrieval
+python -m pip install ../..
+
+revision-replay documents.jsonl queries.jsonl -k 2 \
+  --readiness ready.jsonl --candidates candidates.jsonl \
+  --run served.jsonl --html diagnosis.html</pre>
+  </section>
+
+  <footer>
+    <span>Sources: <a href="https://www.bea.gov/data/gdp/gross-domestic-product">U.S. Bureau of Economic Analysis</a>,
+      <a href="https://www.sec.gov/edgar/search/">SEC EDGAR</a>,
+      <a href="https://scikit-learn.org/stable/">scikit-learn documentation</a></span>
+    <span><a href="https://kencheng.me">Ken Cheng</a>. <a href="https://github.com/kenchengkc/temporal-correctness/blob/main/LICENSE">MIT license</a>.</span>
+  </footer>
+</main>
+
+<script id="releases" type="application/json">{{gdp_data}}</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {rows, dates, caps} = JSON.parse($("releases").textContent);
+const DAY = 86400, start = dates[0] - 15 * DAY, stop = dates.at(-1) + 15 * DAY;
+const estimates = ["advance estimate", "second estimate", "third estimate", "annual update"];
+const percent = row => (row.bp < 0 ? "−" : "+") + (Math.abs(row.bp) / 100).toFixed(1) + "%";
+const name = row => row.quarter.slice(-2) + ", " + estimates[row.revision - 1];
+const label = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
+const date = t => label.format(t * 1000);
+
+// Each picks list holds the index's answers for one quarter, before and after every release.
+function answers(t) {
+  const quarter = caps.findLast(c => c.end <= t);
+  const known = rows[quarter.picks[dates.filter(d => d <= t).length]];
+  return {known, later: rows[quarter.naive]};
+}
+const points = dates.map(t => ({t, row: answers(t).known}));
+
+function draw() {
+  const svg = $("gdp"), clock = Number($("clock").value), width = svg.clientWidth;
+  const inset = 11, narrow = width < 420;
+  const x = t => inset + (width - 2 * inset) * (t - start) / (stop - start);
+  const zero = 140, y = row => zero - row.bp * .29;
+  const add = (tag, attributes, text) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (text) node.textContent = text;
+    svg.append(node);
+  };
+  svg.setAttribute("viewBox", `0 0 ${width} 214`);
+  svg.replaceChildren();
+  add("rect", {x: x(clock), y: 14, width: x(stop) - x(clock), height: 164, fill: "#eceee6"});
+  add("line", {x1: inset, x2: x(stop), y1: zero, y2: zero, stroke: "#ced6ce"});
+
+  let seen = "", ahead = "";
+  points.forEach(({t, row}, i) => {
+    const next = points[i + 1], end = next ? next.t : stop;
+    if (t <= clock) seen += `M${x(t)},${y(row)}H${x(Math.min(end, clock))}`;
+    if (end > clock) ahead += `M${x(Math.max(t, clock))},${y(row)}H${x(end)}`;
+    if (!next) return;
+    const rise = `M${x(end)},${y(row)}V${y(next.row)}`;
+    if (end <= clock) seen += rise; else ahead += rise;
+  });
+  add("path", {d: ahead, fill: "none", stroke: "#7d8b84", "stroke-width": 2, "stroke-dasharray": "5 5"});
+  add("path", {d: seen, fill: "none", stroke: "#006a58", "stroke-width": 3});
+
+  add("line", {x1: x(clock), x2: x(clock), y1: 8, y2: 182, stroke: "#162c29", "stroke-width": 2});
+
+  for (const {t, row} of points) {
+    // Labels sit below the two lowest points on a phone so neighbors do not collide.
+    const known = t <= clock, low = row.bp <= (narrow ? -30 : -50);
+    add("circle", {cx: x(t), cy: y(row), r: 5, "stroke-width": 2,
+      fill: known ? "#006a58" : "#fffefa", stroke: known ? "#006a58" : "#7d8b84"});
+    add("text", {x: x(t), y: y(row) + (low ? 22 : -13), "text-anchor": "middle", "font-weight": 600,
+      "font-size": narrow ? 13 : 14, fill: known ? "#006a58" : "#56655f", "paint-order": "stroke",
+      stroke: known ? "#fffefa" : "#eceee6", "stroke-width": 3}, percent(row));
+    const lines = narrow ? date(t).split(" ") : [date(t)];
+    lines.forEach((line, i) => add("text", {x: x(t), y: 198 + 14 * i, "text-anchor": "middle",
+      "font-size": 13, fill: "#536560"}, line));
+  }
+}
+
+function update() {
+  const t = Number($("clock").value), {known, later} = answers(t);
+  $("day").textContent = date(t);
+  $("known").textContent = known ? percent(known) : "None yet";
+  $("known-name").textContent = known ? name(known) : "First on " + date(dates[0]);
+  $("later").textContent = percent(later);
+  $("later-name").textContent = name(later);
+  $("later").classList.toggle("differs", known !== later);
+  $("clock").setAttribute("aria-valuetext", `${date(t)}. Known ${$("known").textContent}. ` +
+    `Joined on quarter end ${percent(later)}.`);
+  draw();
+}
+const clock = $("clock");
+Object.assign(clock, {min: start, max: stop, step: DAY, value: {{gdp_start}}});
+clock.oninput = update;
+update();
+new ResizeObserver(draw).observe($("gdp"));
+
+const button = $("restore"), before = button.textContent, summary = $("dots").getAttribute("aria-label");
+button.hidden = false;
+button.onclick = () => {
+  const restored = $("dots").classList.toggle("restored");
+  button.textContent = restored ? "Undo" : before;
+  $("found").textContent = restored ? {{faiss_repaired}} : {{faiss_published}};
+  $("dots").setAttribute("aria-label", restored
+    ? "Each question's five best published matches after {{faiss_repairs}} repairs. {{faiss_repaired}} of {{faiss_total}} are found."
+    : summary);
+};
+</script>
+</body>
+</html>

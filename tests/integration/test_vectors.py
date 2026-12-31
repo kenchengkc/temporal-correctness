@@ -235,8 +235,10 @@ def test_packed_buffers_in_both_byte_orders_and_strides() -> None:
         VectorIndex([Document("doc", 1, 1, np.ones((2, 1)))], dimension=2)
 
 
-@pytest.mark.parametrize("dtype", ["float32", "float64"])
-def test_masked_coordinates_are_never_scored(tmp_path: Path, dtype: str) -> None:
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_masked_coordinates_are_never_scored(
+    tmp_path: Path, dtype: type[np.float32] | type[np.float64]
+) -> None:
     masked = np.ma.array([1, 1000], mask=[False, True], dtype=dtype)
     docs = [Document("a", 1, 0, masked)]
     with pytest.raises(TypeError):
