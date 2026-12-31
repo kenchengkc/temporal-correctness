@@ -1,0 +1,176 @@
+{
+  "comparison": {
+    "baseline_invalid": 0,
+    "challenger_invalid": 0,
+    "eligible_queries": 10000,
+    "failures": [],
+    "metrics": {
+      "baseline": {
+        "candidate_latency_ns": {
+          "p50": 13146000,
+          "p95": 14225000,
+          "p99": 16894000,
+          "queries": 10000
+        },
+        "candidate_recall": 0.9888594577293237,
+        "latency_ns": {
+          "p50": 17361000,
+          "p95": 19032000,
+          "p99": 23109000,
+          "queries": 10000
+        },
+        "mrr": 0.8673438888888889,
+        "ndcg": 0.8754958519400786,
+        "recall": 0.9502895111051826
+      },
+      "challenger": {
+        "candidate_latency_ns": {
+          "p50": 1702000,
+          "p95": 2474000,
+          "p99": 3157000,
+          "queries": 10000
+        },
+        "candidate_recall": 0.986527791062657,
+        "latency_ns": {
+          "p50": 6086000,
+          "p95": 8219000,
+          "p99": 10297000,
+          "queries": 10000
+        },
+        "mrr": 0.869985753968254,
+        "ndcg": 0.8769874817825819,
+        "recall": 0.950860835788683
+      },
+      "judged_queries": 10000,
+      "k": 10,
+      "lost_labels": {
+        "documents": 131,
+        "dropped_from_pool": 105,
+        "missing_from_pool": 26,
+        "queries": 123,
+        "same_first_rank_queries": 79
+      },
+      "regressions": {
+        "candidate_recall": 31,
+        "mrr": 365,
+        "ndcg": 664,
+        "recall": 100
+      }
+    },
+    "published": {
+      "after": 90830,
+      "before": 99973,
+      "gained": 9,
+      "improved_queries": 0,
+      "lost": 9152,
+      "regressed_queries": 6598,
+      "targets": 100000,
+      "tied_queries": 3402
+    },
+    "queries": 10000,
+    "target_demotions": 334,
+    "target_gains": 42,
+    "target_hits_after": 9768,
+    "target_hits_before": 9757,
+    "target_losses": 31,
+    "target_promotions": 518
+  },
+  "audit": {
+    "queries": 10000,
+    "lost_labels": {
+      "missing_from_pool": 26,
+      "dropped_from_pool": 105,
+      "same_first_rank_queries": 79
+    },
+    "baseline": {
+      "recall": 0.9502895111051827,
+      "mrr": 0.867343888888889,
+      "ndcg": 0.8754958519400787
+    },
+    "challenger": {
+      "recall": 0.950860835788683,
+      "mrr": 0.869985753968254,
+      "ndcg": 0.8769874817825819
+    },
+    "before_rerank": {
+      "recall": 0.9483745111051827,
+      "mrr": 0.8661266666666666,
+      "ndcg": 0.8740045934654803
+    },
+    "change": {
+      "recall": {
+        "mean": 0.0005713246835003322,
+        "interval_95": [
+          -0.0011731906247750457,
+          0.00228274338015842
+        ],
+        "improved": 97,
+        "declined": 100
+      },
+      "mrr": {
+        "mean": 0.0026418650793650794,
+        "interval_95": [
+          0.0004549067460317461,
+          0.004802716269841269
+        ],
+        "improved": 560,
+        "declined": 365
+      },
+      "ndcg": {
+        "mean": 0.0014916298425032466,
+        "interval_95": [
+          -0.00017660577322475596,
+          0.0031223550224029843
+        ],
+        "improved": 837,
+        "declined": 664
+      }
+    },
+    "timings": {
+      "baseline": {
+        "encode_ns": {
+          "p50": 3370042,
+          "p95": 4357583,
+          "p99": 5497750
+        },
+        "search_ns": {
+          "p50": 12824125,
+          "p95": 13878791,
+          "p99": 16488042
+        },
+        "select_ns": {
+          "p50": 1375,
+          "p95": 1708,
+          "p99": 2417
+        },
+        "elapsed_ns": {
+          "p50": 19188292,
+          "p95": 23421084,
+          "p99": 26636083
+        }
+      },
+      "challenger": {
+        "encode_ns": {
+          "p50": 3410667,
+          "p95": 4649333,
+          "p99": 5699792
+        },
+        "search_ns": {
+          "p50": 1378417,
+          "p95": 2143458,
+          "p99": 2734959
+        },
+        "select_ns": {
+          "p50": 128708,
+          "p95": 186292,
+          "p99": 232209
+        },
+        "elapsed_ns": {
+          "p50": 8284542,
+          "p95": 11665584,
+          "p99": 14196541
+        }
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -58,7 +58,8 @@ def _artifact(cache: Path, name: str) -> Path:
     return cached_file(cache / name, url, CHECKSUMS[name])
 
 
-def encode(texts: list[str], cache: Path) -> Iterator[list[float]]:
+def load_encoder(cache: Path) -> Callable[[list[str]], list[list[float]]]:
+    """Keep the tokenizer and model warm across requests. Pass one batch per call."""
     # Only the explicit, checksummed downloads above need network access.
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
@@ -82,8 +83,9 @@ def encode(texts: list[str], cache: Path) -> Iterator[list[float]]:
     model.load_state_dict(weights, strict=True)
     model.eval()
     del weights
-    for start in range(0, len(texts), 16):
-        batch = tokenizer.encode_batch(texts[start : start + 16])
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        batch = tokenizer.encode_batch(texts)
         ids = torch.tensor([x.ids for x in batch])
         mask = torch.tensor([x.attention_mask for x in batch])
         with torch.inference_mode():
@@ -92,8 +94,16 @@ def encode(texts: list[str], cache: Path) -> Iterator[list[float]]:
             norms = torch.linalg.vector_norm(mean, dim=1, keepdim=True)
             if not torch.isfinite(norms).all() or (norms == 0).any():
                 raise ValueError("invalid embedding")
-            values = (mean / norms).tolist()
-        yield from values
+            values: list[list[float]] = (mean / norms).tolist()
+        return values
+
+    return embed
+
+
+def encode(texts: list[str], cache: Path) -> Iterator[list[float]]:
+    embed = load_encoder(cache)
+    for start in range(0, len(texts), 16):
+        yield from embed(texts[start : start + 16])
 
 
 def write_jsonl(path: Path, rows: Iterable[dict[str, object]]) -> None:

@@ -93,7 +93,7 @@ def test_built_site_is_linked_and_labeled(site: Path) -> None:
     assert "{{" not in home
     demo = (ROOT / "docs/replay.html").read_text(encoding="utf-8")
     assert embedded(home, "releases") == embedded(demo, "snapshot")
-    for page in ("gdp.html", "filings.html", "faiss.html", "rollout.html"):
+    for page in ("gdp.html", "filings.html", "faiss.html", "rollout.html", "quora.html"):
         assert f'href="{page}"' in home
 
 
@@ -145,6 +145,51 @@ def test_rollout_against_saved_exact_rankings(site: Path) -> None:
             )
     assert not expected and len(traces) == 420
     assert losses == {"local-anomalies@" + v for v in ["1.1.3", "1.5.2", "1.6.1"]}
+
+
+@pytest.mark.parametrize(
+    ("page", "study", "failures"),
+    [("quora.html", "quality.json", ["max_p95_ms"]), ("budget.html", "followup.json", [])],
+)
+def test_quora_rollout_and_label_evidence(
+    site: Path, page: str, study: str, failures: list[str]
+) -> None:
+    report = embedded((site / page).read_text(), "comparison")
+    saved = json.loads((ROOT / "examples/quora" / study).read_text())["comparison"]
+    if page == "budget.html":  # Judged-only view skips exhaustive vector search.
+        saved.pop("published")
+    assert report["failures"] == saved.pop("failures") == failures
+    assert report["limits"] == {"max_ndcg_drop": "0", "max_p95_ms": "10"}
+    assert report["summary"] == saved
+    assert saved["queries"] == saved["metrics"]["judged_queries"] == 10_000
+
+    rows = report["queries"]
+    assert len(rows) == len({row["id"] for row in rows}) == 500
+    assert not re.search(r'"(?:text|query_text|page_content|passage)":', json.dumps(rows))
+    for row in rows:
+        labels = set(row["eligible"])
+        returned = []
+        for name in ("baseline", "challenger"):
+            side = row[name]
+            search, retrieve = side["candidate_span"], side["span"]
+            assert search["trace_id"] == retrieve["trace_id"]
+            assert 0 < int(search["duration_ns"]) <= int(retrieve["duration_ns"])
+            hits = [h["id"] for h in side["observed"]]
+            assert len(hits) == len(set(hits)) == 10
+            relevant = [doc for doc in hits if doc in labels]
+            assert side["target_rank"] == (hits.index(relevant[0]) + 1 if relevant else None)
+            metrics = side["metrics"]
+            assert metrics["recall"] == len(relevant) / len(labels)
+            pool = metrics["candidate_targets"]
+            ranks = [hit["rank"] for hit in pool]
+            assert ranks == sorted(set(ranks)) and all(1 <= rank <= 50 for rank in ranks)
+            assert set(relevant) <= {hit["id"] for hit in pool} <= labels
+            assert metrics["candidate_recall"] == len(pool) / len(labels)
+            if name == "baseline":
+                assert [hit["id"] for hit in pool if hit["rank"] <= 10] == relevant
+            returned.append(relevant)
+        before, after = returned
+        assert row["lost_labels"] == [doc for doc in before if doc not in after]
 
 
 @pytest.mark.parametrize(

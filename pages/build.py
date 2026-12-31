@@ -32,6 +32,7 @@ PAGES = {
     "filings.html": "Two filings, 121 seconds apart",
     "faiss.html": "Search that looks perfect",
     "rollout.html": "Compare two retrievers",
+    "quora.html": "Quality and latency",
 }
 
 STUDY_NOTE = """<p style="max-width:76ch;margin:0 0 20px">
@@ -49,6 +50,14 @@ overall, yet lost the first result for the local anomalies question on three rel
 Use the target losses filter to inspect all three. These are real Faiss rankings with
 simulated MLflow trace IDs and times.
 <a style="color:inherit" href="https://github.com/kenchengkc/temporal-correctness/blob/main/docs/compare.md">Run this check</a></p>
+"""
+
+QUORA_NOTE = """<p style="max-width:80ch;margin:0 0 20px">
+Both retrievers searched 522,931 questions. The baseline scored every vector.
+The challenger searched {probes} of 2,048 partitions and reranked 50 candidates using word overlap.
+Choose <b>Same first rank, lost label</b> to find relevant documents that disappeared.</p>
+<p style="margin:0 0 18px"><a href="{other}" style="color:inherit">See the {alternative}-partition run</a>
+ · <a style="color:inherit" href="https://github.com/kenchengkc/temporal-correctness/tree/main/examples/quora">How we measured it</a></p>
 """
 
 
@@ -212,13 +221,23 @@ def build(output: Path) -> None:
         '<section class="panel overview"',
         STUDY_NOTE.format_map(values) + '<section class="panel overview"',
     )
-    with gzip.open(ROOT / "examples/sklearn_history/rollout.json.gz", "rt") as stream:
-        rollout = _render(json.load(stream), "compare.html", "__COMPARISON_JSON__")
-    demos["rollout.html"] = replace_once(
-        rollout,
-        '<section class="panel" aria-label="Rollout',
-        ROLLOUT_NOTE + '<section class="panel" aria-label="Rollout',
-    )
+    for name, data, note in [
+        ("rollout.html", "sklearn_history/rollout.json.gz", ROLLOUT_NOTE),
+        (
+            "quora.html",
+            "quora/rollout.json.gz",
+            QUORA_NOTE.format(probes=256, other="budget.html", alternative=128),
+        ),
+        (
+            "budget.html",
+            "quora/budget.json.gz",
+            QUORA_NOTE.format(probes=128, other="quora.html", alternative=256),
+        ),
+    ]:
+        with gzip.open(ROOT / "examples" / data, "rt") as stream:
+            rollout = _render(json.load(stream), "compare.html", "__COMPARISON_JSON__")
+        panel = '<section class="panel" aria-label="Rollout'
+        demos[name] = replace_once(rollout, panel, note + panel)
 
     output.mkdir(parents=True, exist_ok=True)
     pages = {"index.html": home} | {name: connect(demos[name], name) for name in demos}

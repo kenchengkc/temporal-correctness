@@ -70,6 +70,19 @@ revision-compare "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
 In a [million-query benchmark](benchmarks/rollout.md), both synthetic
 runs scored 99%. The paired check caught all 10,000 lost targets.
 
+### Would you ship a faster duplicate search?
+
+On 10,000 [BEIR Quora queries](examples/quora/), searching part of a
+522,931-document index and reranking the candidates improved nDCG@10
+from 0.8755 to 0.8778. The first relevant rank still concealed 72
+queries that lost a labeled duplicate. Of 115 lost documents, 105
+reached the candidate pool. The final selection dropped them.
+
+[Inspect the real MLflow calls](https://kenchengkc.github.io/temporal-correctness/quora.html)
+or [run the quality and latency checks](docs/compare.md#measure-ranking-quality-and-latency).
+Use `--judged-only` when you need relevance scores and trace timings
+without an exhaustive search against the corpus.
+
 ### Start from MLflow
 
 Already logging retrieval spans? Replace the `--run` and `--candidates`

@@ -46,6 +46,6 @@ line-length = 94
 select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "faiss.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
+module = ["pyarrow.*", "faiss.*", "mlflow.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
 follow_imports = "skip"
 ignore_missing_imports = true
