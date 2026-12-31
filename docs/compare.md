@@ -131,6 +131,40 @@ starting at one. Without paired spans the percentiles are null. A
 nested retriever can include candidate search time. Adding the two
 durations would count that time twice.
 
+### Isolate reranking from candidate search
+
+Add `--same-candidates` when the two runs should differ only in final
+selection. It enables `--metrics` and requires two candidate logs or a
+candidate span. A different ID, revision, position or pool size stops
+the comparison before it writes a report. This includes unjudged
+queries and nonrelevant candidates.
+
+```sh
+d=examples/retrieval
+revision-compare "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
+  --baseline "$d/traces.jsonl" --challenger "$d/traces.jsonl" \
+  --retriever retrieve --candidate-span search --same-candidates --judged-only
+```
+
+The example checks the same export twice. To compare real rollouts,
+substitute different files for baseline and challenger. Start with the
+first k candidates on each query, before either reranker ran. A document
+can enter or leave the final list even if the first relevant hit stays put.
+
+| Candidate rank | Baseline only | Both systems | Challenger only | Neither |
+| --- | --- | --- | --- | --- |
+| 1 through k | `newly_dropped` | Unchanged | `recovered` | `still_dropped` |
+| Below k | `lost_promotions` | `retained_promotions` | `new_promotions` | Unchanged |
+
+These fields count visible relevant documents. The summary contains
+totals under `metrics.reranking`. Each JSONL row has the corresponding
+IDs in candidate order under `reranking`. Counts are per query, so a
+document lost for two queries counts twice. The baseline dropped
+`recovered + still_dropped` of the first k, and the challenger dropped
+`newly_dropped + still_dropped`. Check `lost_promotions` too. Restricting
+the reranker to the first k candidates prevents every drop from those
+positions but gives up every promotion from below k.
+
 ### Skip exact vector search on repeated evaluations
 
 Use `--judged-only` when your decision depends on relevance labels

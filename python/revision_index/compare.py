@@ -48,6 +48,37 @@ class Change(TypedDict):
     published: NotRequired[Delta]
     searchable: NotRequired[Delta]
     lost_labels: NotRequired[list[str]]
+    reranking: NotRequired[dict[str, list[str]]]
+
+
+def _reranking(a: Side, b: Side, k: int) -> dict[str, list[str]]:
+    """Follow each relevant candidate in input order, keeping its original rank."""
+    groups: dict[str, list[str]] = {
+        "recovered": [],
+        "still_dropped": [],
+        "newly_dropped": [],
+        "lost_promotions": [],
+        "retained_promotions": [],
+        "new_promotions": [],
+    }
+    if "metrics" not in a:
+        return groups
+    old, new = [
+        {hit["id"] for hit in side["observed"] if hit["status"] == "visible"}
+        for side in (a, b)
+    ]
+    for target in a["metrics"]["candidate_targets"]:
+        key = target["id"]
+        if target["rank"] <= k:
+            if key not in old:
+                groups["recovered" if key in new else "still_dropped"].append(key)
+            elif key not in new:
+                groups["newly_dropped"].append(key)
+        elif key in old:
+            groups["retained_promotions" if key in new else "lost_promotions"].append(key)
+        elif key in new:
+            groups["new_promotions"].append(key)
+    return groups
 
 
 def _side(row: Result, pool: list[Evidence] | None, k: int, metrics: bool) -> Side:
@@ -135,6 +166,7 @@ def iter_compare(
     challenger_candidates: Run | None = None,
     metrics: bool = False,
     judged_only: bool = False,
+    same_candidates: bool = False,
 ) -> Iterator[Change]:
     """Yield paired changes in query order. Exhaust the stream to validate coverage.
 
@@ -144,9 +176,13 @@ def iter_compare(
     With metrics=True each judged side also scores all visible relevant hits.
     judged_only implies metrics, omits exact rankings and requires a live label
     on at least one query. Visibility and log validation still cover every row.
+    same_candidates checks the complete ordered revision lists on both sides
+    and reports how final selection changed membership of the candidate top k.
     """
     if baseline is None or challenger is None:
         raise ValueError("expected both baseline and challenger runs")
+    if same_candidates and (baseline_candidates is None or challenger_candidates is None):
+        raise ValueError("same-candidates requires candidate logs on both sides")
     runs = (
         ("baseline", baseline, baseline_candidates),
         ("challenger", challenger, challenger_candidates),
@@ -163,15 +199,27 @@ def iter_compare(
         if "searchable" in left:
             right["searchable"] = [h.copy() for h in left["searchable"]]
         sides: list[Side] = []
+        original = None
         for row, (name, run, pool) in zip((left, right), runs, strict=True):
             try:
                 candidates = _attach_run(row, catalog, ready, run, pool, k)
-                sides.append(_side(row, candidates, k, metrics or judged_only))
+                if same_candidates:
+                    assert candidates is not None
+                    ordered = [(h["id"], h["revision"]) for h in candidates]
+                    if original is not None and original != ordered:
+                        raise ValueError(f"ordered candidates differ for {row['id']!r}")
+                    original = ordered
+                sides.append(
+                    _side(row, candidates, k, metrics or judged_only or same_candidates)
+                )
             except (ValueError, TypeError) as exc:
                 raise ValueError(f"{name}: {exc}") from exc
         n += 1
         has_labels = has_labels or bool(left["eligible"])
-        yield _change(left, right, sides[0], sides[1])
+        change = _change(left, right, sides[0], sides[1])
+        if same_candidates:
+            change["reranking"] = _reranking(sides[0], sides[1], k)
+        yield change
     for name, run, pool in runs:
         try:
             _check_coverage(n, run, pool)

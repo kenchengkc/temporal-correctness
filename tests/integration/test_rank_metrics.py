@@ -439,3 +439,76 @@ def test_judged_only_validates_even_unjudged_query_vectors(
     result = _cli(*args, "--batch-size", 1, "--judged-only", "--jsonl", tmp_path / "rows")
     assert result.returncode == 2 and "unjudged" in result.stderr
     assert not result.stdout and not (tmp_path / "rows").exists()
+
+
+def test_same_candidates_distinguishes_recovery_from_lost_promotion() -> None:
+    keys = "abcdefg"
+    index = VectorIndex([Document(x, 1, 0, [1]) for x in keys], dimension=1)
+    question = Query("q", 0, [1], relevant=list(keys))
+
+    def run(seq: str) -> dict[str, list[Reference]]:
+        return {"q": [Reference(x, 1) for x in seq]}
+
+    (row,) = iter_compare(
+        index,
+        [question],
+        k=4,
+        baseline=run("bdef"),
+        challenger=run("adfg"),
+        baseline_candidates=run(keys),
+        challenger_candidates=run(keys),
+        same_candidates=True,
+    )
+    assert row["reranking"] == {
+        "recovered": ["a"],
+        "newly_dropped": ["b"],
+        "still_dropped": ["c"],
+        "lost_promotions": ["e"],
+        "retained_promotions": ["f"],
+        "new_promotions": ["g"],
+    }
+    assert row["lost_labels"] == ["b", "e"]
+    assert row["baseline"]["metrics"]["recall"] == row["challenger"]["metrics"]["recall"]
+
+
+def test_same_candidates_cli_validates_entire_order_before_output(tmp_path: Path) -> None:
+    args = [*_panel(tmp_path), "--judged-only", "--same-candidates"]
+    assert _cli(*args).returncode == 2
+    args.extend(["--baseline-candidates", tmp_path / "pool", "--challenger-candidates"])
+    result = _cli(*args, tmp_path / "pool")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["metrics"]["reranking"] == {
+        "recovered": 0,
+        "still_dropped": 0,
+        "newly_dropped": 0,
+        "lost_promotions": 1,
+        "retained_promotions": 0,
+        "new_promotions": 0,
+    }
+    rows = list(map(json.loads, (tmp_path / "pool").read_bytes().splitlines()))
+    changed = tmp_path / "changed"
+    out = tmp_path / "out"
+    # Swapping only non-targets preserves even the exact relevant ranks.
+    hits = rows[0]["hits"]
+    hits[1], hits[3] = hits[3], hits[1]
+    changed.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    result = _cli(*args, changed, "--jsonl", out)
+    assert result.returncode == 2 and "ordered candidates differ" in result.stderr
+    assert not out.exists()
+
+
+def test_same_candidates_checks_revisions_even_on_unjudged_queries() -> None:
+    old, current = Reference("a", 1), Reference("a", 2)
+    index = VectorIndex([Document("a", 1, 0, [1]), Document("a", 2, 1, [1])], dimension=1)
+    with pytest.raises(ValueError, match="ordered candidates differ"):
+        list(
+            iter_compare(
+                index,
+                [Query("q", 1, [1])],
+                baseline={"q": []},
+                challenger={"q": []},
+                baseline_candidates={"q": [old]},
+                challenger_candidates={"q": [current]},
+                same_candidates=True,
+            )
+        )

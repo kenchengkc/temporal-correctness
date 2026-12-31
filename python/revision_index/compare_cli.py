@@ -156,6 +156,10 @@ def _save_snapshots(
 def _priority(row: Change) -> int:
     if any(h["status"] != "visible" for h in row["challenger"]["observed"]):
         return 0
+    if "reranking" in row:
+        movement = row["reranking"]
+        if movement["newly_dropped"] or movement["still_dropped"] or movement["recovered"]:
+            return 1
     a, b = row["baseline"]["target_rank"], row["challenger"]["target_rank"]
     if a is not None and b is None:
         return 1
@@ -217,6 +221,7 @@ def _run(args: argparse.Namespace) -> int:
             challenger_candidates=right_pool,
             metrics=args.metrics,
             judged_only=args.judged_only,
+            same_candidates=args.same_candidates,
         )
         measurement = None
         if args.metrics:
@@ -308,6 +313,11 @@ def main() -> int:
         help="score judged recall, MRR, nDCG and paired MLflow latency percentiles",
     )
     parser.add_argument(
+        "--same-candidates",
+        action="store_true",
+        help="require identical ordered candidate revisions and track top-k changes (implies --metrics)",
+    )
+    parser.add_argument(
         "--judged-only",
         action="store_true",
         help="skip exact vector search and score live relevance labels (implies --metrics)",
@@ -380,7 +390,12 @@ def main() -> int:
                 parser.error(
                     f"--{option.replace('_', '-')} is incompatible with --judged-only"
                 )
-    if args.judged_only or args.max_ndcg_drop is not None or args.max_p95_ms is not None:
+    if (
+        args.judged_only
+        or args.same_candidates
+        or args.max_ndcg_drop is not None
+        or args.max_p95_ms is not None
+    ):
         args.metrics = True
     if args.max_p95_ms is not None and not args.retriever:
         parser.error("--max-p95-ms requires --retriever and paired MLflow traces")

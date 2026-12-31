@@ -85,6 +85,7 @@ class Metrics(TypedDict):
     challenger: RunMetrics
     regressions: dict[str, int | None]
     lost_labels: LostLabels
+    reranking: NotRequired[dict[str, int]]
 
 
 @dataclass
@@ -116,12 +117,16 @@ class Measurement:
         self.challenger = _Totals()
         self.regressions = dict(recall=0, mrr=0, ndcg=0, candidate_recall=0)
         self.lost = self.affected = self.same_rank = self.dropped = 0
+        self.reranking: dict[str, int] = {}
         db.execute("PRAGMA cache_size=-2048")
         db.execute("CREATE TABLE timings (series TEXT, ns INTEGER)")
 
     def observe(self, rows: Iterable[Change]) -> Iterator[Change]:
         for row in rows:
             a, b = row["baseline"], row["challenger"]
+            if "reranking" in row:
+                for kind, ids in row["reranking"].items():
+                    self.reranking[kind] = self.reranking.get(kind, 0) + len(ids)
             for role in ("span", "candidate_span"):
                 if role in a and role in b:
                     self.db.executemany(
@@ -189,7 +194,7 @@ class Measurement:
         if baseline["candidate_recall"] is None or challenger["candidate_recall"] is None:
             regressions["candidate_recall"] = None
         logged = challenger["candidate_recall"] is not None
-        return Metrics(
+        report = Metrics(
             k=self.k,
             judged_queries=self.judged,
             baseline=baseline,
@@ -203,3 +208,6 @@ class Measurement:
                 dropped_from_pool=self.dropped if logged else None,
             ),
         )
+        if self.reranking:
+            report["reranking"] = self.reranking
+        return report

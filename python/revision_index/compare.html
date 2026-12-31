@@ -155,6 +155,7 @@ details p:last-child { margin-bottom: 16px }
     </div>
     <div id="metrics"></div>
     <div id="scores" hidden></div>
+    <div id="reranking" style="padding:0 22px 14px;font-size:.94rem" hidden></div>
     <p id="lost-labels" style="padding:0 22px 14px;font-size:.875rem" hidden></p>
   </section>
   <section class="panel" aria-label="Explore paired results">
@@ -185,6 +186,7 @@ details p:last-child { margin-bottom: 16px }
         <p id="context" class="muted"></p>
         <div id="counts" class="line"></div>
         <p id="labels"></p>
+        <p id="movements" hidden></p>
       </div>
       <ul id="changes" aria-label="Revisions lost or gained"></ul>
       <div class="pair">
@@ -306,11 +308,31 @@ function table(title,headings) {
   return grid.createTBody();
 }
 const metrics = summary.metrics;
+const movementNames = [
+  ["recovered","Recovered from top " + report.k],
+  ["newly_dropped","Newly dropped from top " + report.k],
+  ["still_dropped","Dropped by both"],
+  ["lost_promotions","Lost promotion"],
+  ["new_promotions","New promotion"],
+  ["retained_promotions","Promoted by both"]
+];
 if (metrics) {
   $("scores").hidden = false;
   const {baseline,challenger,judged_queries,regressions} = metrics;
   const losses = metrics.lost_labels;
-  if (losses?.documents) {
+  if (metrics.reranking) {
+    const r = metrics.reranking;
+    const box = $("reranking");
+    box.hidden = false;
+    box.append(element("h3","Same candidates on both sides"),
+      element("p","Of " + count(r.recovered + r.still_dropped) +
+        " relevant results the baseline dropped from the first " + report.k +
+        " candidates, the challenger recovered " + count(r.recovered) + ". It newly dropped " +
+        count(r.newly_dropped) + " others."),
+      element("p","From below rank " + report.k + ", both promoted " + count(r.retained_promotions) +
+        " relevant results. Only the baseline promoted " + count(r.lost_promotions) +
+        " and only the challenger promoted " + count(r.new_promotions) + "."));
+  } else if (losses?.documents) {
     const p = $("lost-labels");
     p.hidden = false;
     p.textContent = "Lost " + label(losses.documents,"relevant result") + " across " +
@@ -379,6 +401,10 @@ if (metrics) {
       Number.isSafeInteger(metrics.challenger.latency_ns.p95) &&
       BigInt(q.challenger.span.duration_ns) >= metrics.challenger.latency_ns.p95]
   );
+}
+if (metrics?.reranking) {
+  filters[0][0] = "All examples · top " + report.k + " changes first";
+  filters.splice(1,0,...movementNames.map(([key,name]) => [name,q => q.reranking[key].length]));
 }
 for (const [i,[name,test]] of filters.entries()) {
   const n = i ? queries.reduce((sum,q) => sum + Boolean(test(q)),0) : queries.length;
@@ -543,6 +569,17 @@ function render() {
   }
   $("labels").hidden = !q.eligible.length;
   $("labels").textContent = "Eligible targets · " + q.eligible.join(" · ");
+  if (q.reranking) {
+    const details = [];
+    for (const [key,name] of movementNames) {
+      for (const id of q.reranking[key]) {
+        const rank = a.candidate_targets.find(t => t.id === id).rank;
+        details.push(name + " · " + id + " (candidate #" + rank + ")");
+      }
+    }
+    $("movements").hidden = !details.length;
+    $("movements").textContent = details.join(" / ");
+  }
   $("trace-list").replaceChildren();
   const eligible = new Set(q.eligible);
   renderChanges(q,eligible);
