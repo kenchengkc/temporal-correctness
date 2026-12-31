@@ -32,14 +32,17 @@ def build_ivf(root: Path) -> None:
     faiss.write_index(index, str(dest))
 
 
-def load_index(root: Path, probes: int) -> Any:
+def load_index(root: Path, probes: int, bounds: tuple[int, int] | None = None) -> Any:
     import faiss
 
     faiss.omp_set_num_threads(1)
     if probes == 0:
         index = faiss.IndexFlatIP(DIMENSION)
-        index.add(np.load(root / "corpus.npy", mmap_mode="r"))
+        matrix = np.load(root / "corpus.npy", mmap_mode="r")
+        index.add(matrix[slice(*bounds)] if bounds is not None else matrix)
     else:
+        if bounds is not None:
+            raise ValueError("partitioned search requires the full corpus")
         index = faiss.read_index(str(root / "ivf.faiss"))
         index.nprobe = probes
     return index

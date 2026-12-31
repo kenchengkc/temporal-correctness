@@ -78,6 +78,15 @@ from 0.8755 to 0.8778. The first relevant rank still concealed 72
 queries that lost a labeled duplicate. Of 115 lost documents, 105
 reached the candidate pool. The final selection dropped them.
 
+[Replaying those 105 losses](examples/quora/RERANK.md) exposed a word
+overlap bonus large enough to displace close paraphrases. Restricting
+reranking to the first ten [recovered all 105](https://kenchengkc.github.io/temporal-correctness/retention.html)
+but blocked 124 useful promotions. Allowing promotions with a score
+margin recovered [89 on Quora](https://kenchengkc.github.io/temporal-correctness/rerank.html)
+and improved recall and ranking quality on both Quora and
+[twelve Stack Exchange forums combined](https://kenchengkc.github.io/temporal-correctness/forums.html).
+Use `--same-candidates` to count recoveries, new losses and promotions separately.
+
 [Inspect the real MLflow calls](https://kenchengkc.github.io/temporal-correctness/quora.html)
 or [run the quality and latency checks](docs/compare.md#measure-ranking-quality-and-latency).
 Use `--judged-only` when you need relevance scores and trace timings

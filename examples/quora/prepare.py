@@ -20,6 +20,7 @@ from revision_index.retrieval import Document
 
 from examples.minilm import encode, load_encoder, write_jsonl
 
+from . import stack
 from .data import DIMENSION, dataset, judgments, texts
 from .search import build_ivf
 
@@ -41,32 +42,51 @@ def build_archive(root: Path, corpus: dict[str, str], matrix: NDArray[np.float32
         archive.verify()
 
 
-def build_rosters(root: Path, source: Path, cache: Path) -> None:
-    query_text = texts(source, "queries")
-    dev, test = (judgments(source, split) for split in ("dev", "test"))
-    if dev.keys() & test.keys() or dev.keys() | test.keys() != query_text.keys():
-        raise ValueError("expected two disjoint splits covering all queries")
+def build_rosters(
+    root: Path,
+    source: Path,
+    cache: Path,
+    *,
+    forums: tuple[dict[str, str], dict[str, list[str]]] | None = None,
+) -> None:
+    if forums is None:
+        query_text = texts(source, "queries")
+        dev, test = (judgments(source, split) for split in ("dev", "test"))
+        if dev.keys() & test.keys() or dev.keys() | test.keys() != query_text.keys():
+            raise ValueError("expected two disjoint splits covering all queries")
+    else:
+        query_text, test = forums
+        dev = {}
     embed = load_encoder(cache)
 
     def rows(split: str, labels: dict[str, list[str]]) -> Iterator[dict[str, Any]]:
         for key, relevant in labels.items():
             # Match the serving path exactly, including its single-query batch size.
             (vector,) = embed([query_text[key]])
-            yield dict(id=key, cutoff=0, snapshot=split, relevant=relevant, vector=vector)
+            name = split if forums is None else key.split(":", 1)[0]
+            yield dict(id=key, cutoff=0, snapshot=name, relevant=relevant, vector=vector)
 
-    write_jsonl(root / "dev.jsonl", rows("dev", dev))
+    if dev:
+        write_jsonl(root / "dev.jsonl", rows("dev", dev))
     write_jsonl(root / "test.jsonl", rows("test", test))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--dataset", choices=("quora", "cqadupstack"), default="quora")
     parser.add_argument("--cache", type=Path, default=Path(".replay-cache"))
     args = parser.parse_args()
     if os.path.lexists(args.out):
         parser.error("use a new output directory")
-    source = dataset(args.cache)
-    corpus = texts(source, "corpus")
+    forums = None
+    if args.dataset == "cqadupstack":
+        source = stack.dataset(args.cache)
+        corpus, queries, labels = stack.load(source)
+        forums = queries, labels
+    else:
+        source = dataset(args.cache)
+        corpus = texts(source, "corpus")
     start = perf_counter()
     with TemporaryDirectory(dir=args.out.parent) as tmp:
         root = Path(tmp) / "data"
@@ -76,10 +96,13 @@ def main() -> None:
         np.save(root / "corpus.npy", matrix)
         build_archive(root, corpus, matrix)
         # Build in staging so an interrupted write cannot leave a usable partial index.
-        with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as worker:
-            worker.submit(build_ivf, root).result()
+        if forums is None:
+            with ProcessPoolExecutor(
+                max_workers=1, mp_context=get_context("spawn")
+            ) as worker:
+                worker.submit(build_ivf, root).result()
         built = perf_counter()
-        build_rosters(root, source, args.cache)
+        build_rosters(root, source, args.cache, forums=forums)
         if os.path.lexists(args.out):
             raise FileExistsError(args.out)
         root.rename(args.out)

@@ -33,6 +33,7 @@ PAGES = {
     "faiss.html": "Search that looks perfect",
     "rollout.html": "Compare two retrievers",
     "quora.html": "Quality and latency",
+    "rerank.html": "Reranking losses",
 }
 
 STUDY_NOTE = """<p style="max-width:76ch;margin:0 0 20px">
@@ -57,8 +58,42 @@ Both retrievers searched 522,931 questions. The baseline scored every vector.
 The challenger searched {probes} of 2,048 partitions and reranked 50 candidates using word overlap.
 Choose <b>Same first rank, lost label</b> to find relevant documents that disappeared.</p>
 <p style="margin:0 0 18px"><a href="{other}" style="color:inherit">See the {alternative}-partition run</a>
+ · <a href="rerank.html" style="color:inherit">What happened to the 105 dropped results?</a>
  · <a style="color:inherit" href="https://github.com/kenchengkc/temporal-correctness/tree/main/examples/quora">How we measured it</a></p>
 """
+
+
+def ranking_report(*, forums: bool, reorder: bool) -> tuple[str, str, str]:
+    def name(stack: bool, preserve: bool) -> str:
+        if preserve:
+            return "retention-forums" if stack else "retention"
+        return "forums" if stack else "rerank"
+
+    page = name(forums, reorder)
+    source = (
+        "We searched titles within each of twelve Stack Exchange forums."
+        if forums
+        else "We replayed 10,000 Quora questions at 128 partitions."
+    )
+    detail = (
+        "The challenger can only reorder the first ten. Choose <b>Lost promotion</b> "
+        "to see which useful matches that restriction keeps out."
+        if reorder
+        else "The challenger discounted generic matches and required a margin to enter the top ten. "
+        "Choose <b>Newly dropped from top 10</b> to see the remaining cost."
+    )
+    other = "Compare with Quora" if forums else "Test the same rule on twelve forums"
+    switch = "Allow promotions" if reorder else "Keep the first ten"
+    note = f"""<p style="max-width:80ch;margin:0 0 14px">
+{source} Both rankers saw the same 50 candidates. The baseline rewarded shared words.
+{detail} Choose <b>Recovered from top 10</b> to see which duplicates came back.</p>
+<nav aria-label="Reranking studies" style="display:flex;flex-wrap:wrap;gap:10px 20px;margin:0 0 18px">
+<a href="{name(forums, not reorder)}.html" style="color:inherit">{switch}</a>
+<a href="{name(not forums, reorder)}.html" style="color:inherit">{other}</a>
+<a href="budget.html" style="color:inherit">Original search</a>
+<a style="color:inherit" href="https://github.com/kenchengkc/temporal-correctness/blob/main/examples/quora/RERANK.md">Method and repeat trials</a></nav>
+"""
+    return f"{page}.html", f"quora/{page}.json.gz", note
 
 
 def embedded(page: str, element: str) -> Any:
@@ -233,6 +268,10 @@ def build(output: Path) -> None:
             "quora/budget.json.gz",
             QUORA_NOTE.format(probes=128, other="quora.html", alternative=256),
         ),
+        ranking_report(forums=False, reorder=False),
+        ranking_report(forums=True, reorder=False),
+        ranking_report(forums=False, reorder=True),
+        ranking_report(forums=True, reorder=True),
     ]:
         with gzip.open(ROOT / "examples" / data, "rt") as stream:
             rollout = _render(json.load(stream), "compare.html", "__COMPARISON_JSON__")

@@ -93,7 +93,14 @@ def test_built_site_is_linked_and_labeled(site: Path) -> None:
     assert "{{" not in home
     demo = (ROOT / "docs/replay.html").read_text(encoding="utf-8")
     assert embedded(home, "releases") == embedded(demo, "snapshot")
-    for page in ("gdp.html", "filings.html", "faiss.html", "rollout.html", "quora.html"):
+    for page in (
+        "gdp.html",
+        "filings.html",
+        "faiss.html",
+        "rollout.html",
+        "quora.html",
+        "rerank.html",
+    ):
         assert f'href="{page}"' in home
 
 
@@ -190,6 +197,45 @@ def test_quora_rollout_and_label_evidence(
             returned.append(relevant)
         before, after = returned
         assert row["lost_labels"] == [doc for doc in before if doc not in after]
+
+
+@pytest.mark.parametrize(
+    ("page", "dataset", "queries"),
+    [
+        ("rerank", "quora", 10_000),
+        ("forums", "cqadupstack", 13_145),
+        ("retention", "quora", 10_000),
+        ("retention-forums", "cqadupstack", 13_145),
+    ],
+)
+def test_reranking_reports_match_the_independent_label_audit(
+    site: Path, page: str, dataset: str, queries: int
+) -> None:
+    report = embedded((site / f"{page}.html").read_text(), "comparison")
+    saved = json.loads((ROOT / "examples/quora/rerank-quality.json").read_bytes())
+    policy = "reorder" if page.startswith("retention") else "guarded"
+    audit = saved[dataset][f"jaccard-vs-{policy}"]
+    metrics = report["summary"]["metrics"]
+    assert report["failures"] == []
+    assert metrics["judged_queries"] == audit["queries"] == queries
+    assert metrics["reranking"] == audit["movements"]
+    assert metrics["challenger"]["latency_ns"]["p95"] < 10_000_000
+    for side in ("baseline", "challenger"):
+        for name, score in audit[side].items():
+            assert metrics[side][name] == pytest.approx(score)
+    rows = report["queries"]
+    assert len(rows) == len({row["id"] for row in rows}) == 500
+    assert not re.search(r'"(?:text|query_text|page_content|passage)":', json.dumps(rows))
+    for row in rows:
+        before = row["baseline"]["metrics"]["candidate_targets"]
+        assert row["challenger"]["metrics"]["candidate_targets"] == before
+        dense = {h["id"] for h in before if h["rank"] <= 10}
+        old, new = [
+            set(row["eligible"]).intersection(h["id"] for h in row[side]["observed"])
+            for side in ("baseline", "challenger")
+        ]
+        assert set(row["reranking"]["recovered"]) == (dense - old) & new
+        assert set(row["reranking"]["newly_dropped"]) == (dense & old) - new
 
 
 @pytest.mark.parametrize(

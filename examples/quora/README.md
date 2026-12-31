@@ -3,6 +3,8 @@
 [Inspect the rollout](https://kenchengkc.github.io/temporal-correctness/quora.html)
 or [use your own MLflow exports](../../docs/compare.md#measure-ranking-quality-and-latency).
 
+**Follow-up** [Why 105 duplicates disappeared, two fixes and a test on twelve Stack Exchange forums](RERANK.md).
+
 We searched **522,931 questions** for duplicates of each of the
 10,000 test queries in [BEIR Quora](https://huggingface.co/datasets/BeIR/quora).
 The baseline scores every document with Faiss inner product. The challenger

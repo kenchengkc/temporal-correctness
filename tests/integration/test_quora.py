@@ -107,7 +107,7 @@ def test_reject_duplicate_or_graded_judgments(tmp_path: Path, body: str) -> None
 
 
 def test_audit_rejects_mixed_trials_even_if_candidate_recall_matches(tmp_path: Path) -> None:
-    from examples.quora.audit import audit
+    from examples.quora.audit import audit, movements
 
     raw = tmp_path / "raw"
     raw.mkdir()
@@ -136,6 +136,15 @@ def test_audit_rejects_mixed_trials_even_if_candidate_recall_matches(tmp_path: P
     path = tmp_path / "changes"
     path.write_text(json.dumps(change))
     assert audit(tmp_path, path, labels)["before_rerank"]["ndcg"] == 1
+    unchanged: dict[str, list[str]] = {k: [] for k in movements(set(), set(), set())}
+    path.write_text(json.dumps(change | {"reranking": unchanged}))
+    assert audit(tmp_path, path, labels, paired=True)["movements"]["recovered"] == 0
+    diagnosis = tmp_path / "prior.json"
+    wrong_pair = {"query_id": "q", "doc_id": "1"}
+    diagnosis.write_text(json.dumps({"trials": {"256": {"losses": [wrong_pair]}}}))
+    with pytest.raises(ValueError, match="different displaced"):
+        audit(tmp_path, path, labels, paired=True, diagnosis=diagnosis)
+
     path.write_text(json.dumps(change | {"lost_labels": ["0"]}))
     with pytest.raises(ValueError, match="lost labels"):
         audit(tmp_path, path, labels)

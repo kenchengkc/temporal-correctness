@@ -21,6 +21,7 @@ __pycache__/
 /.replay-cache/
 /.venv-quora/
 /quora-run/
+/stack-run/
 /gdp-demo/
 /sklearn-run/
 /versionqa-run/
