@@ -30,6 +30,10 @@ the latest guide was published but its vector was still pending.
 
 ## Compare your runs
 
+If a run is missing requests, [measure the gaps](coverage.md) before
+comparing. An empty result is an observed miss. A missing request leaves
+its score unknown.
+
 Use the [replay input formats](retrieval.md#input-contract). Both systems
 must serve the **same query instances, corpus history, reference vectors
 and readiness schedule**. Use a distinct ID for each occurrence of a

@@ -156,13 +156,18 @@ def _insert_trace(db: sqlite3.Connection, row: dict[str, Any], names: set[str]) 
 
 @contextmanager
 def open_run(
-    path: Path, *, retriever: str, candidate_span: str | None = None
+    path: Path,
+    *,
+    retriever: str,
+    candidate_span: str | None = None,
+    allow_empty: bool = False,
 ) -> Iterator[MLflowRun]:
     """Index unordered MLflow 3 trace JSONL for replay, retaining no prompts or passages.
 
     Select exact span names. Each retrieval must log query_id and cutoff in its
     inputs and return documents with stable id and metadata.revision. An empty
     output array is valid. Missing spans and failed calls are errors.
+    Set allow_empty to measure coverage when the input file has no traces.
     """
     names = {_text(retriever, "retriever name")}
     if candidate_span is not None:
@@ -186,7 +191,7 @@ def open_run(
                     except (TypeError, ValueError) as exc:
                         raise ValueError(f"{path}:{n}: {exc}") from exc
         observed = _Spans(db, retriever)
-        if not observed:
+        if not allow_empty and not observed:
             raise ValueError("empty MLflow export")
         candidates = _Spans(db, candidate_span) if candidate_span else None
         yield MLflowRun(observed, candidates)

@@ -70,6 +70,10 @@ revision-compare "$d/documents.jsonl" "$d/queries.jsonl" -k 2 \
 In a [million-query benchmark](benchmarks/rollout.md), both synthetic
 runs scored 99%. The paired check caught all 10,000 lost targets.
 
+If either log is incomplete, [check what the missing calls could change](docs/coverage.md).
+`revision-coverage` bounds the score difference and p95 latency, then lists
+which requests need another look.
+
 ### Would you ship a faster duplicate search?
 
 On 10,000 [BEIR Quora queries](examples/quora/), searching part of a

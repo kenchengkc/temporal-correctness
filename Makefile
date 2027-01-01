@@ -34,6 +34,8 @@ smoke:
 	revision-replay "$$d/documents.jsonl" "$$d/queries.jsonl" -k 2 \
 	  --run "$$d/run.jsonl" --min-recall 1 --html "$$work/report.html"; \
 	revision-archive build "$$d/documents.jsonl" "$$work/demo.ri" --dimension 2; \
+	revision-coverage "$$work/demo.ri" "$$d/queries.jsonl" --archive -k 2 \
+	  --baseline "$$d/served.jsonl" --challenger "$$d/challenger.jsonl"; \
 	revision-compare "$$work/demo.ri" "$$d/queries.jsonl" --archive --verify -k 2 \
 	  --baseline "$$d/served.jsonl" --challenger "$$d/challenger.jsonl" \
 	  --readiness "$$d/ready.jsonl" --max-recall-drop 0 --max-target-losses 1 \

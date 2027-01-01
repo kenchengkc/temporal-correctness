@@ -108,6 +108,8 @@ def load_run(
     candidates: Path | None,
     retriever: str | None,
     candidate_span: str | None,
+    *,
+    allow_empty: bool = False,
 ) -> tuple[Run, Run | None]:
     def plain(source: Path) -> _Trace:
         db = resources.enter_context(closing(sqlite3.connect("")))
@@ -119,7 +121,9 @@ def load_run(
     from .mlflow import open_run
 
     run = resources.enter_context(
-        open_run(path, retriever=retriever, candidate_span=candidate_span)
+        open_run(
+            path, retriever=retriever, candidate_span=candidate_span, allow_empty=allow_empty
+        )
     )
     if run.candidates is not None:
         pool = run.candidates
