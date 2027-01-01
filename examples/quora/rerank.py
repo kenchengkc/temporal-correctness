@@ -44,13 +44,12 @@ def coverage(
     return [len(words & _tokens(docs[i])) / denominator for i, _ in pool]
 
 
-def density(pool: list[Candidate], vectors: NDArray[np.float32]) -> list[float]:
-    if len(pool) < 2:
-        return [0.0] * len(pool)
+def density(group: NDArray[np.float32]) -> list[float]:
+    if len(group) < 2:
+        return [0.0] * len(group)
     # Cosine similarity to the other candidates. One centroid avoids an O(n²) matrix.
-    group = vectors[[i for i, _ in pool]]
     total = group.sum(axis=0)
-    means = np.einsum("ij,ij->i", group, total - group) / (len(pool) - 1)
+    means = np.einsum("ij,ij->i", group, total - group) / (len(group) - 1)
     result: list[float] = means.tolist()
     return result
 

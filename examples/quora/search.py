@@ -32,7 +32,13 @@ def build_ivf(root: Path) -> None:
     faiss.write_index(index, str(dest))
 
 
-def load_index(root: Path, probes: int, bounds: tuple[int, int] | None = None) -> Any:
+def load_index(
+    root: Path,
+    probes: int,
+    bounds: tuple[int, int] | None = None,
+    *,
+    reconstruct: bool = False,
+) -> Any:
     import faiss
 
     faiss.omp_set_num_threads(1)
@@ -45,6 +51,9 @@ def load_index(root: Path, probes: int, bounds: tuple[int, int] | None = None) -
             raise ValueError("partitioned search requires the full corpus")
         index = faiss.read_index(str(root / "ivf.faiss"))
         index.nprobe = probes
+        if reconstruct:
+            # build_ivf adds consecutive IDs. Map each back to its uncompressed vector.
+            index.make_direct_map()
     return index
 
 

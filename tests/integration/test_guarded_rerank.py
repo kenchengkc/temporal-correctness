@@ -53,15 +53,15 @@ def test_margin_prevents_a_single_shared_word_from_stealing_the_last_slot() -> N
     query = "recover files"
     assert K in select(pool, overlap(query, docs, pool), 0.1)
     vectors = np.eye(K + 1, dtype=np.float32)
-    signals = Features(coverage(query, docs, pool, set()), density(pool, vectors))
+    signals = Features(coverage(query, docs, pool, set()), density(vectors))
     assert signals.coverage == [0.4] * (K + 1)
     assert rerank(pool, signals) == list(range(K))
     docs[K - 1] = "restore files"
-    signals = Features(coverage(query, docs, pool, set()), density(pool, vectors))
+    signals = Features(coverage(query, docs, pool, set()), density(vectors))
     assert K in rerank(pool, signals, Policy(margin=0))
     assert K not in rerank(pool, signals)
     docs[K - 1] = "restore documents"
-    signals = Features(coverage(query, docs, pool, set()), density(pool, vectors))
+    signals = Features(coverage(query, docs, pool, set()), density(vectors))
     assert K not in rerank(pool, signals)  # Exactly at the margin, keep the earlier hit.
     pool[-1] = (K, 0.795)
     assert K in rerank(pool, signals)
@@ -87,7 +87,8 @@ def test_common_terms_count_titles_not_occurrences() -> None:
     docs = ["the THE", "the rare rare"] + [""] * 38
     assert common_terms(docs) == {"the"}
     assert coverage("THE", docs, [(0, 0.9)], {"the"}) == [0.0]
-    assert density([(0, 0.9)], np.ones((1, 1), dtype=np.float32)) == [0.0]
+    assert density(np.ones((1, 1), dtype=np.float32)) == [0.0]
+    assert density(np.empty((0, 1), dtype=np.float32)) == []
     assert rerank([], Features([], [])) == []
     with pytest.raises(ValueError, match="shorter"):
         rerank([(0, 0.2)], Features([0], []))
@@ -97,8 +98,9 @@ def test_density_matches_pairwise_cosines_and_ties_are_stable() -> None:
     matrix = np.random.default_rng(0).standard_normal((70, 32), dtype=np.float32)
     matrix /= np.linalg.norm(matrix, axis=1, keepdims=True)
     pool = [(i, 0.85) for i in range(69, 19, -1)]
-    signals = Features(coverage("!", [""] * len(matrix), pool, set()), density(pool, matrix))
-    v = matrix[[i for i, _ in pool]].astype(np.float64)
+    group = matrix[[i for i, _ in pool]]
+    signals = Features(coverage("!", [""] * len(matrix), pool, set()), density(group))
+    v = group.astype(np.float64)
     dots = v @ v.T
     np.fill_diagonal(dots, 0)
     np.testing.assert_allclose(signals.density, dots.sum(axis=1) / 49, atol=1e-7)

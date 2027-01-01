@@ -18,6 +18,12 @@ or [try the same rule on CQADupStack](https://kenchengkc.github.io/temporal-corr
 Select **Allow promotions** for the guarded comparison.
 The reports include 500 example queries each. All scores use the full test splits.
 
+**For a 10 ms retrieval budget**, see [how to keep the index in RAM](RESIDENCY.md).
+The live example now reads the candidate vectors from Faiss. On a host
+with enough lockable memory, add `--lock-index` to both serving orders.
+On the merged MLflow server, the worst retrieval p95 across three rounds
+was 5.790 ms. [Review the timings, failures and SQL and SDK checks](https://github.com/kenchengkc/mlflow-trace-archive-bench/blob/main/results/retrieval/coverage.md#keeping-retrieval-under-10-ms).
+
 ## Replaying the cut
 
 [Replay both search depths](diagnose.py) with the original vector index.

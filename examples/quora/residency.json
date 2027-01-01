@@ -1,0 +1,250 @@
+{
+  "lookup": {
+    "quora": {
+      "first": {
+        "queries": 10000,
+        "major_faults": {
+          "faiss": 0,
+          "mmap": 48937
+        },
+        "lookup_and_density_ns": {
+          "faiss": {
+            "p50": 22500,
+            "p95": 27375,
+            "p99": 34166
+          },
+          "mmap": {
+            "p50": 28208,
+            "p95": 2053083,
+            "p99": 3339000
+          }
+        }
+      },
+      "second": {
+        "queries": 10000,
+        "major_faults": {
+          "faiss": 0,
+          "mmap": 0
+        },
+        "lookup_and_density_ns": {
+          "faiss": {
+            "p50": 22334,
+            "p95": 27417,
+            "p99": 33167
+          },
+          "mmap": {
+            "p50": 25542,
+            "p95": 43708,
+            "p99": 53750
+          }
+        }
+      }
+    },
+    "cqadupstack": {
+      "first": {
+        "queries": 13145,
+        "major_faults": {
+          "faiss": 0,
+          "mmap": 42838
+        },
+        "lookup_and_density_ns": {
+          "faiss": {
+            "p50": 19250,
+            "p95": 27292,
+            "p99": 33917
+          },
+          "mmap": {
+            "p50": 26375,
+            "p95": 1163750,
+            "p99": 3316750
+          }
+        }
+      },
+      "second": {
+        "queries": 13145,
+        "major_faults": {
+          "faiss": 0,
+          "mmap": 0
+        },
+        "lookup_and_density_ns": {
+          "faiss": {
+            "p50": 19167,
+            "p95": 27834,
+            "p99": 35208
+          },
+          "mmap": {
+            "p50": 26083,
+            "p95": 44125,
+            "p99": 54834
+          }
+        }
+      }
+    }
+  },
+  "quora_mapped_index": [
+    {
+      "locked": false,
+      "load_ms": 6.064625,
+      "lock_ms": 0,
+      "first": {
+        "major": 49329,
+        "rows": 200,
+        "search_ns": {
+          "p50": 1384417,
+          "p95": 109840208,
+          "p99": 230664625
+        },
+        "after_25_ns": {
+          "p50": 942625,
+          "p95": 24689125,
+          "p99": 49609208
+        }
+      },
+      "repeat": {
+        "major": 0,
+        "rows": 200,
+        "search_ns": {
+          "p50": 879167,
+          "p95": 971000,
+          "p99": 1011792
+        },
+        "after_25_ns": {
+          "p50": 879167,
+          "p95": 971541,
+          "p99": 1011792
+        }
+      },
+      "resident_at_open": {
+        "resident": 1,
+        "sampled": 51073
+      },
+      "resident_before_search": {
+        "resident": 1,
+        "sampled": 51073
+      }
+    },
+    {
+      "locked": true,
+      "load_ms": 8.767,
+      "lock_ms": 263.341083,
+      "first": {
+        "major": 0,
+        "rows": 200,
+        "search_ns": {
+          "p50": 882750,
+          "p95": 967416,
+          "p99": 1011375
+        },
+        "after_25_ns": {
+          "p50": 884667,
+          "p95": 967416,
+          "p99": 1012542
+        }
+      },
+      "repeat": {
+        "major": 0,
+        "rows": 200,
+        "search_ns": {
+          "p50": 886583,
+          "p95": 966417,
+          "p99": 1038166
+        },
+        "after_25_ns": {
+          "p50": 888083,
+          "p95": 973583,
+          "p99": 1061000
+        }
+      },
+      "resident_at_open": {
+        "resident": 1,
+        "sampled": 51073
+      },
+      "resident_before_search": {
+        "resident": 51073,
+        "sampled": 51073
+      }
+    },
+    {
+      "locked": true,
+      "load_ms": 10.333625,
+      "lock_ms": 262.7675,
+      "first": {
+        "major": 0,
+        "rows": 200,
+        "search_ns": {
+          "p50": 888000,
+          "p95": 979166,
+          "p99": 1030667
+        },
+        "after_25_ns": {
+          "p50": 888875,
+          "p95": 976125,
+          "p99": 1030667
+        }
+      },
+      "repeat": {
+        "major": 0,
+        "rows": 200,
+        "search_ns": {
+          "p50": 876875,
+          "p95": 977708,
+          "p99": 1023000
+        },
+        "after_25_ns": {
+          "p50": 875125,
+          "p95": 981500,
+          "p99": 1024458
+        }
+      },
+      "resident_at_open": {
+        "resident": 1,
+        "sampled": 51073
+      },
+      "resident_before_search": {
+        "resident": 51073,
+        "sampled": 51073
+      }
+    },
+    {
+      "locked": false,
+      "load_ms": 10.318375,
+      "lock_ms": 0,
+      "first": {
+        "major": 49329,
+        "rows": 200,
+        "search_ns": {
+          "p50": 1373375,
+          "p95": 108920375,
+          "p99": 231573083
+        },
+        "after_25_ns": {
+          "p50": 931334,
+          "p95": 24697625,
+          "p99": 49120625
+        }
+      },
+      "repeat": {
+        "major": 0,
+        "rows": 200,
+        "search_ns": {
+          "p50": 884500,
+          "p95": 973541,
+          "p99": 995791
+        },
+        "after_25_ns": {
+          "p50": 888042,
+          "p95": 980084,
+          "p99": 997791
+        }
+      },
+      "resident_at_open": {
+        "resident": 1,
+        "sampled": 51073
+      },
+      "resident_before_search": {
+        "resident": 1,
+        "sampled": 51073
+      }
+    }
+  ]
+}

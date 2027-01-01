@@ -18,14 +18,7 @@ from pathlib import Path
 from time import perf_counter_ns
 from typing import Any
 
-import mlflow
 import numpy as np
-from mlflow.entities import Document, SpanType
-from mlflow.environment_variables import (
-    MLFLOW_ASYNC_TRACE_LOGGING_MAX_SPAN_BATCH_SIZE,
-    MLFLOW_ASYNC_TRACE_LOGGING_MAX_WORKERS,
-)
-from numpy.typing import NDArray
 
 from examples.minilm import MODEL, REVISION, load_encoder
 
@@ -36,14 +29,19 @@ from .search import DEPTH, LISTS, Candidate, K, load_index, overlap, search, sel
 
 # Torch and Faiss wheels can ship incompatible OpenMP runtimes. Load the index
 # once in a separate process and include the round trip in every search time.
-_index = lru_cache(maxsize=len(stack.FORUMS))(load_index)
 _model = lru_cache(maxsize=1)(load_encoder)
 
 
-@lru_cache(maxsize=1)
-def _matrix(root: Path) -> NDArray[np.float32]:
-    matrix: NDArray[np.float32] = np.load(root / "corpus.npy", mmap_mode="r")
-    return matrix
+@lru_cache(maxsize=len(stack.FORUMS))
+def _index(
+    root: Path, probes: int, bounds: tuple[int, int] | None, guarded: bool, lock_index: bool
+) -> Any:
+    index = load_index(root, probes, bounds, reconstruct=guarded)
+    if lock_index:
+        from .resident import lock_buffers
+
+        lock_buffers(index)
+    return index
 
 
 def _find(
@@ -52,12 +50,15 @@ def _find(
     vector: list[float],
     bounds: tuple[int, int] | None,
     guarded: bool,
+    lock_index: bool = False,
 ) -> tuple[list[Candidate], list[float]]:
-    pool = search(_index(root, probes, bounds), vector)
+    index = _index(root, probes, bounds, guarded, lock_index)
+    pool = search(index, vector)
+    # Faiss IDs are forum-local. Gather the exact float32 vectors before rebasing.
+    means = density(index.reconstruct_batch([i for i, _ in pool])) if guarded else []
     if bounds is not None:
         pool = [(bounds[0] + i, score) for i, score in pool]
-    # Run NumPy beside Faiss, away from MLflow's background logging threads.
-    return pool, density(pool, _matrix(root)) if guarded else []
+    return pool, means
 
 
 def _encode(cache: Path, text: str) -> list[float]:
@@ -85,10 +86,19 @@ def serve(
     record_text: bool,
     flush_every: int,
     inline_encoder: bool,
+    lock_index: bool = False,
     paired_rerank: bool = False,
     preserve_top_k: bool = False,
     dataset_name: str = "quora",
 ) -> None:
+    # Only the serving process needs the SDK. The model and index workers spawn fresh.
+    import mlflow
+    from mlflow.entities import Document, SpanType
+    from mlflow.environment_variables import (
+        MLFLOW_ASYNC_TRACE_LOGGING_MAX_SPAN_BATCH_SIZE,
+        MLFLOW_ASYNC_TRACE_LOGGING_MAX_WORKERS,
+    )
+
     out = Path(os.environ["RETRIEVAL_OUTPUT"])
     policy = Policy()
     ranker = "reorder" if preserve_top_k else "guarded"
@@ -104,7 +114,7 @@ def serve(
     common = {f: common_terms(docs[a:b]) for f, (a, b) in bounds.items()}
     if paired_rerank and not by_forum:
         common[""] = common_terms(docs)
-    if paired_rerank and len(_matrix(root)) != len(ids):
+    if paired_rerank and len(np.load(root / "corpus.npy", mmap_mode="r")) != len(ids):
         raise ValueError("prepared matrix and dataset have different document counts")
     with roster.open(encoding="utf-8") as f:
         rows = list(map(json.loads, f))
@@ -150,7 +160,7 @@ def serve(
                     call.set_inputs(inputs)
                     t1 = perf_counter_ns()
                     pool, means = worker.submit(
-                        _find, root, depth, vector, bounds.get(group), guarded
+                        _find, root, depth, vector, bounds.get(group), guarded, lock_index
                     ).result()
                     search_ns = perf_counter_ns() - t1
                     positions = [i for i, _ in pool]
@@ -203,7 +213,13 @@ def serve(
                 group = forum(key)
                 if position < 25 or group not in warmed:
                     worker.submit(
-                        _find, root, depth, embed(queries[key]), bounds.get(group), guarded
+                        _find,
+                        root,
+                        depth,
+                        embed(queries[key]),
+                        bounds.get(group),
+                        guarded,
+                        lock_index,
                     ).result()
                     warmed.add(group)
             with (
@@ -218,6 +234,7 @@ def serve(
                         **(asdict(policy) if guarded else {"lexical_weight": alpha}),
                         "record_text": record_text,
                         "inline_encoder": inline_encoder,
+                        "lock_index": lock_index,
                         "flush_every": flush_every,
                     }
                 )
@@ -242,7 +259,11 @@ def serve(
             "dataset": dataset_name,
             "policy": f"jaccard-vs-{ranker}" if paired_rerank else "dense-vs-jaccard",
             **(
-                {"guarded": asdict(policy), "density_worker": "search"}
+                {
+                    "guarded": asdict(policy),
+                    "density_worker": "search",
+                    "density_source": "faiss",
+                }
                 if paired_rerank
                 else {}
             ),
@@ -264,6 +285,7 @@ def serve(
             "span_batch_size": MLFLOW_ASYNC_TRACE_LOGGING_MAX_SPAN_BATCH_SIZE.get(),
             "export_workers": MLFLOW_ASYNC_TRACE_LOGGING_MAX_WORKERS.get(),
             "inline_encoder": inline_encoder,
+            "lock_index": lock_index,
             "order": list(runs),
         },
     }
@@ -290,6 +312,11 @@ def main() -> None:
         "--paired-rerank",
         action="store_true",
         help="compare Jaccard with guarded reranking on identical candidate searches",
+    )
+    parser.add_argument(
+        "--lock-index",
+        action="store_true",
+        help="keep Faiss buffers in RAM until worker exit (requires sufficient mlock allowance)",
     )
     parser.add_argument(
         "--inline-encoder", action="store_true", help="share the SDK process with the model"

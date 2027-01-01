@@ -68,7 +68,8 @@ def sweep(root: Path, cache: Path) -> dict[str, Any]:
             dense = relevant.intersection(ids[i] for i, _ in pool[:K])
             before = select(pool, overlap(query, passages, pool), 0.1)
             control.add([ids[i] for i in before], relevant, dense)
-            signals = Features(coverage(query, passages, pool, common), density(pool, matrix))
+            group = matrix[[i for i, _ in pool]]
+            signals = Features(coverage(query, passages, pool, common), density(group))
             for policy, summary in scores.items():
                 after = rerank(pool, signals, policy)
                 summary.add([ids[i] for i in after], relevant, dense)
