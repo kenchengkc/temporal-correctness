@@ -72,6 +72,22 @@ can rescue a search miss. A single run can score poorly and exit 0.
 
 ## Check whether the citation supports the claim
 
+[Try four filing examples](https://kenchengkc.github.io/temporal-correctness/claims.html)
+or open the [standalone reviewer](../examples/filing_answers/review.html) locally.
+The first two examples keep the claim fixed and change the cited passage.
+Choose a verdict to see why the evidence matters.
+
+For your own traces, use FDRE's
+[`claim_review prepare`](https://github.com/kenchengkc/the-financial-document-retrieval-engine/blob/main/scripts/benchmarks/claim_review.py)
+to combine the private review files. Select **Open review file** and choose
+the prepared JSONL. The browser verifies each claim and its ordered passages
+against the review ID. The text stays in the tab. Treat it as sensitive.
+Download progress before closing and confirm the file was saved. To resume,
+reopen the prepared file and load the unedited download. Once every claim
+has a vote, download the verdicts and run `claim_review score` for each capture
+to produce its trace-bound support file. The browser accepts revision numbers
+through `2^53 - 1`.
+
 A passage says sales rose 5%. A model cites it and writes "Sales rose 15%."
 The citation still hits the reviewed source. A reviewer can flag the claim
 as unsupported and block that change.

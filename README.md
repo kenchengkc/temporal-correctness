@@ -105,6 +105,10 @@ exports in CI to catch a lost citation, a missing answer clause or a question
 the system should have declined. The [financial filing study](https://github.com/kenchengkc/the-financial-document-retrieval-engine/blob/main/docs/evaluations/answer_replay.md)
 uses this check on real SEC disclosures. [Try four recorded questions offline](docs/answers.md#replay-four-filing-questions).
 
+[Review citations in your browser](https://kenchengkc.github.io/temporal-correctness/claims.html).
+Compare the same claim against two passages, or open a prepared FDRE review
+file and export verdicts for the [support check](docs/answers.md#check-whether-the-citation-supports-the-claim).
+
 ### Start from MLflow
 
 Already logging retrieval spans? Replace the `--run` and `--candidates`

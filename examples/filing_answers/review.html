@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Review citations · Revision Index</title>
+<style>
+:root {
+  --paper:#f6f6ef; --card:#fffefa; --ink:#162c29; --muted:#536560; --rule:#c5cfc7;
+  --teal:#006a58; --rust:#a4401b;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --serif:Georgia,"Times New Roman",serif;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif }
+main { width:min(1080px,100% - 64px); margin:auto; padding:26px 0 46px; overflow-wrap:anywhere }
+h1,h2,p,blockquote { margin:0 }
+h1 { font:400 clamp(38px,5vw,62px)/1.08 var(--serif); letter-spacing:-.04em }
+h1 i { color:var(--teal) }
+.row,.brand { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.split { justify-content:space-between }
+.mast { padding-bottom:15px; border-bottom:1px solid var(--ink) }
+.brand,.label { font:600 13px/1.4 var(--mono); text-transform:uppercase; letter-spacing:.09em }
+.brand { font-size:14px }
+.label { color:var(--teal) }
+.intro { margin:30px 0 26px }
+.intro p { max-width:52ch; color:var(--muted) }
+a { color:inherit; text-underline-offset:3px }
+button { background:var(--card); color:var(--ink); border:1px solid #879992; border-radius:6px;
+  padding:10px 15px; font-family:inherit; font-size:15px;
+  font-weight:600; line-height:1.4; cursor:pointer }
+button:hover:enabled,button[aria-pressed=true] { color:white; background:var(--ink); border-color:var(--ink) }
+button:disabled { opacity:.5; cursor:default }
+.primary { background:var(--teal); color:white; border-color:var(--teal) }
+:focus-visible { outline:3px solid #145bb4; outline-offset:4px }
+#progress,.details,.hint { font-size:14px; color:var(--muted) }
+progress { accent-color:var(--teal); width:130px; height:9px }
+.board { margin:10px 0 16px; background:var(--card); border:1px solid #bcc8bf; border-radius:10px }
+.question,article,aside,.decision { padding:22px 26px }
+.question { border-bottom:1px solid var(--rule) }
+h2 { margin-top:7px; font:400 25px/1.25 var(--serif); letter-spacing:-.012em }
+.compare { display:grid; grid-template-columns:2fr 3fr }
+article { background:#eff4ec; border-right:1px solid var(--rule) }
+#claim { font:400 24px/1.38 var(--serif); margin-top:14px }
+#sources section + section { margin-top:20px; border-top:1px solid var(--rule); padding-top:18px }
+.details { margin:9px 0 }
+blockquote,#claim { white-space:pre-wrap }
+blockquote { font:400 19px/1.5 var(--serif) }
+.decision { border-top:1px solid var(--rule) }
+#votes { gap:7px }
+#votes button { border-radius:24px }
+#votes button[aria-pressed=true]::before { content:"✓ " }
+#votes button[value=supported] { color:var(--teal); border-color:var(--teal) }
+#votes button[value=unsupported] { color:var(--rust); border-color:var(--rust) }
+#votes button[value=supported]:is(:hover,[aria-pressed=true]) { color:white; background:var(--teal) }
+#votes button[value=unsupported]:is(:hover,[aria-pressed=true]) { color:white; background:var(--rust) }
+#feedback:not(:empty) { margin-top:15px; padding-left:12px; border-left:3px solid var(--teal) }
+#error:not(:empty) { color:var(--rust); margin:16px 0 }
+#actions { margin-top:15px }
+@media(max-width:820px) {
+  .compare { grid-template-columns:1fr }
+  article { border-right:0; border-bottom:1px solid var(--rule) }
+  .intro p { max-width:none }
+}
+@media(max-width:600px) {
+  main { width:calc(100% - 28px); padding-top:14px }
+  .brand { font-size:12px; gap:5px }
+  .intro { margin:18px 0 }
+  .question,article,aside,.decision { padding:15px }
+  button { font-size:14px; padding:10px }
+  h2,#claim { font-size:21px }
+  #claim { margin-top:6px }
+  #votes { gap:5px }
+  #votes button { padding-inline:9px }
+  progress { width:76px }
+}
+</style>
+</head>
+<body>
+<main>
+<header class="mast row split">
+  <div class="brand"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke-width="2.6" aria-hidden="true"><path d="M1 17h8v-6h8V5h9" stroke="#006a58"/><path d="M8 18h8v-5h8V8" stroke="#8fc3b3" stroke-width="1.8"/></svg>Revision Index</div>
+  <button id="open">Open review file</button>
+  <input type="file" id="file" aria-label="Choose JSONL file" hidden>
+</header>
+<div class="intro row split">
+  <h1>Review <i>citations</i></h1>
+  <p>Does the evidence support every part of the claim? Check the company, period, sign, units and amount. Choose unclear only if the evidence is ambiguous.</p>
+</div>
+<p id="error" role="alert"></p>
+<div class="row split" id="position">
+  <span class="label" id="counter" aria-live="polite"></span>
+  <div class="row"><span id="progress"></span><progress id="bar" aria-label="Reviewed claims"></progress></div>
+</div>
+<div class="board">
+  <div class="question">
+    <div class="label">Question</div>
+    <h2 id="question" tabindex="-1"></h2>
+  </div>
+  <div class="compare">
+    <article><div class="label">Claim</div><p id="claim"></p></article>
+    <aside id="sources" aria-label="Cited passages"></aside>
+  </div>
+  <div class="decision">
+    <div class="row split">
+      <div class="row" id="votes" role="group" aria-label="Citation verdict">
+        <button value="supported">Supported</button>
+        <button value="unsupported">Unsupported</button>
+        <button value="unclear">Unclear</button>
+      </div>
+      <div class="row">
+        <button id="previous">Previous</button>
+        <button id="next" class="primary">Next claim →</button>
+      </div>
+    </div>
+    <p id="feedback" role="status"></p>
+  </div>
+</div>
+<p class="hint" id="hint"></p>
+<div id="actions" hidden>
+  <div class="row">
+    <button id="save" class="primary">Download verdicts</button>
+    <button id="resume">Load saved votes</button>
+    <button id="saved" hidden>Confirm file saved</button>
+  </div>
+</div>
+</main>
+<script type="application/json" id="samples">
+[
+  {
+    "question":"As of February 6, 2026, what was the outstanding common share count for Johnson & Johnson (JNJ)?",
+    "text":"On February 6, 2026, there were 2,409,898,936 shares of Common Stock outstanding.",
+    "citations":[{"id":"123278","ticker":"JNJ","accession_number":"0000200406-26-000016","filing_date":"2026-02-11","section":"Financial Statements","text":"On May 8, 2023, Kenvue, completed an initial public offering (the IPO) resulting in the issuance of 198,734,444 shares of its common stock …"}],
+    "expected":"unsupported",
+    "note":"This passage counts shares issued by Kenvue in 2023. The question asks about Johnson & Johnson shares outstanding in 2026. Compare the next citation."
+  },
+  {
+    "question":"As of February 6, 2026, what was the outstanding common share count for Johnson & Johnson (JNJ)?",
+    "text":"On February 6, 2026, there were 2,409,898,936 shares of Common Stock outstanding.",
+    "citations":[{"id":"122592","ticker":"JNJ","accession_number":"0000200406-26-000016","filing_date":"2026-02-11","text":"On February 6, 2026, there were 2,409,898,936 shares of Common Stock outstanding."}],
+    "expected":"supported",
+    "note":"The claim stayed the same. A different passage in the same filing gives both the outstanding share count and the date."
+  },
+  {
+    "question":"Did AMD record an income tax expense or a benefit for fiscal 2025, and how much was it?",
+    "text":"AMD recorded an income tax expense of $103 million and an income tax provision of $381 million in 2025 and 2024, respectively.",
+    "citations":[{"id":"596","ticker":"AMD","accession_number":"0000002488-26-000018","filing_date":"2026-02-04","section":"MD&A","text":"We recorded an income tax benefit of $103 million and an income tax provision of $381 million in 2025 and 2024, respectively …"}],
+    "expected":"unsupported",
+    "note":"Both numbers match. The filing calls the 2025 amount a benefit. Calling it an expense reverses its meaning."
+  },
+  {
+    "question":"What total purchase price did Microsoft (MSFT) report for Activision Blizzard in its fiscal 2024 annual report?",
+    "text":"The total purchase price for Activision Blizzard was $75.4 billion.",
+    "citations":[{"id":"215617","ticker":"MSFT","accession_number":"0000950170-24-087843","filing_date":"2024-07-30","text":"… we completed our acquisition of Activision Blizzard, Inc. (“Activision Blizzard”) for a total purchase price of $ 75.4 billion, consisting primarily of cash."}],
+    "expected":"supported",
+    "note":"The acquisition, total price and units all match the filing."
+  }
+]
+</script>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const samples = JSON.parse(get("samples").textContent);
+const labels = new Map([...get("votes").children].map(b => [b.value, b.textContent]));
+let cases = samples, index = 0, votes = new Map(), dirty = false;
+
+function render() {
+  const row = cases[index], demo = cases === samples;
+  get("counter").textContent = (demo ? "Example " : "Claim ") + (index + 1) + " of " + cases.length;
+  get("question").textContent = row.question;
+  get("claim").textContent = row.text;
+  get("sources").replaceChildren(...row.citations.map((c, i) => {
+    const section = document.createElement("section");
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = demo ? "Filing excerpt" : "Passage " + (i + 1);
+    const fields = [c.company_name, c.ticker, c.filing_date, c.section, c.accession_number, "#" + c.id];
+    if (!demo) fields.push("revision " + c.revision);
+    const details = document.createElement("p");
+    details.className = "details";
+    details.textContent = fields.filter(Boolean).join(" · ");
+    const quote = document.createElement("blockquote");
+    quote.textContent = c.text;
+    section.append(label, details, quote);
+    return section;
+  }));
+  get("previous").disabled = index === 0;
+  get("actions").hidden = demo;
+  get("hint").textContent = demo
+    ? "Four examples from SEC filings with shortened passages. Open a prepared FDRE review file to judge your own claims locally."
+    : "Your file stays in this tab. Download votes before closing. To continue, reopen the same review file and load your saved votes.";
+  update();
+}
+function update() {
+  const row = cases[index], vote = votes.get(index);
+  for (const button of get("votes").children) button.setAttribute("aria-pressed", button.value === vote);
+  get("progress").textContent = votes.size + " reviewed";
+  get("bar").max = cases.length;
+  get("bar").value = votes.size;
+  const complete = votes.size === cases.length, last = index === cases.length - 1;
+  get("save").disabled = votes.size === 0;
+  get("saved").hidden = true;
+  get("save").textContent = complete ? "Download verdicts" : "Download progress";
+  get("next").disabled = last && (complete || (!vote && votes.size === cases.length - 1));
+  get("next").textContent = last && !complete ? "Next unreviewed" : "Next claim →";
+  get("feedback").textContent = cases === samples && vote
+    ? labels.get(row.expected) + ". " + row.note
+    : complete ? "Review complete. Download the verdicts to score this run." : "";
+}
+function move(next) {
+  index = next;
+  render();
+  get("question").focus({preventScroll:true});
+  get("position").scrollIntoView({block:"nearest"});
+}
+get("previous").onclick = () => move(index - 1);
+get("next").onclick = () => move(index + 1 < cases.length ? index + 1 : cases.findIndex((_, i) => !votes.has(i)));
+for (const button of get("votes").children) {
+  button.onclick = () => {
+    if (votes.get(index) === button.value) return;
+    votes.set(index, button.value);
+    dirty = cases !== samples;
+    update();
+  };
+}
+
+// Match FDRE's sorted, compact UTF-8 JSON over the question, claim and ordered evidence.
+async function validate(rows) {
+  const seen = new Set();
+  const text = x => typeof x === "string" && x.trim();
+  const fields = ["id","revision","text","ticker","company_name","accession_number","filing_date","section"];
+  for (const [i, row] of rows.entries()) {
+    const invalid = new Error("Invalid or changed review on line " + (i + 1) + ". Prepare the file again.");
+    const {review_id, question, text:claim, citations} = row;
+    if (!text(review_id) || seen.has(review_id) || Object.keys(row).length !== 4 ||
+        !text(question) || !text(claim) || !Array.isArray(citations) || !citations.length) throw invalid;
+    const ids = new Set();
+    for (const c of citations) {
+      if (!c || !text(c.id) || ids.has(c.id) || !text(c.text) ||
+          !Number.isSafeInteger(c.revision) || c.revision < 0 ||
+          Object.keys(c).some(key => !fields.includes(key)) ||
+          fields.slice(3).some(key => !(key === "company_name" && !(key in c)) &&
+            c[key] !== null && typeof c[key] !== "string")) throw invalid;
+      ids.add(c.id);
+    }
+    const json = JSON.stringify({question, text:claim, citations}, [...fields,"question","citations"].sort());
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
+    const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
+    if (hex !== review_id) throw invalid;
+    seen.add(review_id);
+  }
+}
+function restore(rows) {
+  const positions = new Map(cases.map((item,i) => [item.review_id,i]));
+  const loaded = new Map();
+  for (const {review_id,verdict} of rows) {
+    const pos = positions.get(review_id);
+    if (pos === undefined || loaded.has(pos) || !labels.has(verdict)) {
+      throw new Error("These votes do not match this review file.");
+    }
+    loaded.set(pos,verdict);
+  }
+  return loaded;
+}
+function choose(resume) {
+  const input = get("file");
+  input.value = "";
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    get("error").textContent = "";
+    get("open").disabled = get("resume").disabled = true;
+    try {
+      const data = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer()).trim();
+      if (!data) throw new Error("The file is empty. Choose a JSONL file with at least one record.");
+      const rows = data.split(/\r?\n/).map((line,i) => {
+        try {
+          const row = JSON.parse(line);
+          if (row && typeof row === "object" && !Array.isArray(row)) {
+            // Resume only our own exports. JSON.parse alone silently drops duplicate keys.
+            const {review_id, verdict} = row;
+            if (!resume || line === JSON.stringify({review_id, verdict})) return row;
+          }
+        } catch {}
+        throw new Error((resume ? "Expected a saved vote" : "Expected a JSON object") + " on line " + (i + 1) + ".");
+      });
+      if (!resume) await validate(rows);
+      const loaded = resume ? restore(rows) : new Map();
+      if (dirty && !confirm("Replace your votes? Cancel to download them first.")) return;
+      if (!resume) cases = rows;
+      votes = loaded;
+      dirty = false;
+      move(Math.max(0, cases.findIndex((_, i) => !votes.has(i))));
+    } catch (err) {
+      get("error").textContent = err.constructor === Error ? err.message : "Could not read this file. Use UTF-8 JSONL and open the reviewer locally or over HTTPS.";
+    } finally {
+      input.value = "";
+      get("open").disabled = get("resume").disabled = false;
+    }
+  };
+  input.click();
+}
+get("open").onclick = () => choose(false);
+get("resume").onclick = () => choose(true);
+get("save").onclick = () => {
+  const rows = [...votes].map(([i,verdict]) => JSON.stringify({review_id:cases[i].review_id, verdict}));
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], {type:"application/x-ndjson"}));
+  link.download = votes.size === cases.length ? "verdicts.jsonl" : "progress.jsonl";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  get("saved").hidden = !dirty;
+};
+get("saved").onclick = () => {
+  dirty = false;
+  get("saved").hidden = true;
+};
+window.addEventListener("beforeunload", event => {
+  if (dirty) { event.preventDefault(); event.returnValue = true; }
+});
+render();
+</script>
+</body>
+</html>

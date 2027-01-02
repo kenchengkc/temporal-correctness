@@ -101,8 +101,25 @@ def test_built_site_is_linked_and_labeled(site: Path) -> None:
         "rollout.html",
         "quora.html",
         "rerank.html",
+        "claims.html",
     ):
         assert f'href="{page}"' in home
+
+
+def test_citation_review_keeps_the_claim_fixed_when_the_source_changes(site: Path) -> None:
+    page = (site / "claims.html").read_text(encoding="utf-8")
+    assert "default-src 'none'" in page
+    first, second, tax, purchase = embedded(page, "samples")
+    assert first["question"] == second["question"]
+    assert first["text"] == second["text"]
+    assert first["expected"] == tax["expected"] == "unsupported"
+    assert second["expected"] == purchase["expected"] == "supported"
+    source, replacement = (row["citations"][0] for row in (first, second))
+    assert source["accession_number"] == replacement["accession_number"]
+    assert source["id"] != replacement["id"]
+    assert "Kenvue" in source["text"]
+    assert second["text"] == replacement["text"]
+    assert "expense" in tax["text"] and "benefit" in tax["citations"][0]["text"]
 
 
 def test_rollout_against_saved_exact_rankings(site: Path) -> None:

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEMOS = {
     "gdp.html": ROOT / "docs/replay.html",
     "filings.html": ROOT / "examples/filing_clocks/replay.html",
+    "claims.html": ROOT / "examples/filing_answers/review.html",
 }
 QUEUES = ROOT / "examples/sklearn_history/queues.json"
 EASTERN = ZoneInfo("America/New_York")
@@ -34,6 +35,7 @@ PAGES = {
     "rollout.html": "Compare two retrievers",
     "quora.html": "Quality and latency",
     "rerank.html": "Reranking losses",
+    "claims.html": "Review citations",
 }
 
 STUDY_NOTE = """<p style="max-width:76ch;margin:0 0 20px">
