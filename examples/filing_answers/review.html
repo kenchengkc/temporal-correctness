@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Review citations · Revision Index</title>
+<title>Review citations and answers · Revision Index</title>
 <style>
 :root {
   --paper:#f6f6ef; --card:#fffefa; --ink:#162c29; --muted:#536560; --rule:#c5cfc7;
@@ -34,6 +34,9 @@ button { background:var(--card); color:var(--ink); border:1px solid #879992; bor
 button:hover:enabled,button[aria-pressed=true] { color:white; background:var(--ink); border-color:var(--ink) }
 button:disabled { opacity:.5; cursor:default }
 .primary { background:var(--teal); color:white; border-color:var(--teal) }
+#switch { color:var(--teal); border:none; background:none; padding:6px 0;
+  text-decoration:underline; text-underline-offset:3px }
+#switch:hover { text-decoration-thickness:2px }
 :focus-visible { outline:3px solid #145bb4; outline-offset:4px }
 #progress,.details,.hint { font-size:14px; color:var(--muted) }
 progress { accent-color:var(--teal); width:130px; height:9px }
@@ -43,6 +46,8 @@ progress { accent-color:var(--teal); width:130px; height:9px }
 h2 { margin-top:7px; font:400 25px/1.25 var(--serif); letter-spacing:-.012em }
 .compare { display:grid; grid-template-columns:2fr 3fr }
 article { background:#eff4ec; border-right:1px solid var(--rule) }
+.compare:has(aside[hidden]) { display:block }
+.compare:has(aside[hidden]) article { border:none }
 #claim { font:400 24px/1.38 var(--serif); margin-top:14px }
 #sources section + section { margin-top:20px; border-top:1px solid var(--rule); padding-top:18px }
 .details { margin:9px 0 }
@@ -52,10 +57,10 @@ blockquote { font:400 19px/1.5 var(--serif) }
 #votes { gap:7px }
 #votes button { border-radius:24px }
 #votes button[aria-pressed=true]::before { content:"✓ " }
-#votes button[value=supported] { color:var(--teal); border-color:var(--teal) }
-#votes button[value=unsupported] { color:var(--rust); border-color:var(--rust) }
-#votes button[value=supported]:is(:hover,[aria-pressed=true]) { color:white; background:var(--teal) }
-#votes button[value=unsupported]:is(:hover,[aria-pressed=true]) { color:white; background:var(--rust) }
+#votes .positive { color:var(--teal); border-color:var(--teal) }
+#votes .negative { color:var(--rust); border-color:var(--rust) }
+#votes .positive:is(:hover,[aria-pressed=true]) { color:white; background:var(--teal) }
+#votes .negative:is(:hover,[aria-pressed=true]) { color:white; background:var(--rust) }
 #feedback:not(:empty) { margin-top:15px; padding-left:12px; border-left:3px solid var(--teal) }
 #error:not(:empty) { color:var(--rust); margin:16px 0 }
 #actions { margin-top:15px }
@@ -76,23 +81,30 @@ blockquote { font:400 19px/1.5 var(--serif) }
   #votes button { padding-inline:9px }
   progress { width:76px }
 }
+@media(max-width:380px) {
+  #votes button { font-size:13px; padding-inline:6px }
+}
 </style>
 </head>
 <body>
-<main>
+<main id="answers">
 <header class="mast row split">
   <div class="brand"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke-width="2.6" aria-hidden="true"><path d="M1 17h8v-6h8V5h9" stroke="#006a58"/><path d="M8 18h8v-5h8V8" stroke="#8fc3b3" stroke-width="1.8"/></svg>Revision Index</div>
   <button id="open">Open review file</button>
   <input type="file" id="file" aria-label="Choose JSONL file" hidden>
 </header>
 <div class="intro row split">
-  <h1>Review <i>citations</i></h1>
-  <p>Does the evidence support every part of the claim? Check the company, period, sign, units and amount. Choose unclear only if the evidence is ambiguous.</p>
+  <h1>Review <i id="topic">citations</i></h1>
+  <p id="citation-guide">Does the evidence support every part of the claim? Check the company, period, sign, units and amount. Choose unclear only if the evidence is ambiguous.</p>
+  <p id="answer-guide" hidden>Does the answer give the requested fact for the right group, period and units? Judge the answer on its own. A citation can support a statement that misses the question.</p>
 </div>
 <p id="error" role="alert"></p>
 <div class="row split" id="position">
-  <span class="label" id="counter" aria-live="polite"></span>
-  <div class="row"><span id="progress"></span><progress id="bar" aria-label="Reviewed claims"></progress></div>
+  <div class="row">
+    <span class="label" id="counter" aria-live="polite"></span>
+    <button id="switch">Try answer review</button>
+  </div>
+  <div class="row"><span id="progress"></span><progress id="bar" aria-label="Items reviewed"></progress></div>
 </div>
 <div class="board">
   <div class="question">
@@ -100,14 +112,14 @@ blockquote { font:400 19px/1.5 var(--serif) }
     <h2 id="question" tabindex="-1"></h2>
   </div>
   <div class="compare">
-    <article><div class="label">Claim</div><p id="claim"></p></article>
+    <article><div class="label" id="kind">Claim</div><p id="claim"></p></article>
     <aside id="sources" aria-label="Cited passages"></aside>
   </div>
   <div class="decision">
     <div class="row split">
       <div class="row" id="votes" role="group" aria-label="Citation verdict">
-        <button value="supported">Supported</button>
-        <button value="unsupported">Unsupported</button>
+        <button class="positive" value="supported">Supported</button>
+        <button class="negative" value="unsupported">Unsupported</button>
         <button value="unclear">Unclear</button>
       </div>
       <div class="row">
@@ -159,19 +171,51 @@ blockquote { font:400 19px/1.5 var(--serif) }
   }
 ]
 </script>
+<script type="application/json" id="answer-samples">
+[
+  {
+    "question":"How many stores had both a pharmacy and a fuel center in 2025?",
+    "answer":"In 2025, 80 stores had a pharmacy and 45 had a fuel center.",
+    "expected":"nonresponsive",
+    "note":"Both counts match the fictional filing. We still need to know how many of the 45 stores with fuel centers also had a pharmacy."
+  },
+  {
+    "question":"In 2025, how many stores had a pharmacy and how many had a fuel center?",
+    "answer":"In 2025, 80 stores had a pharmacy and 45 had a fuel center.",
+    "expected":"responsive",
+    "note":"The same sentence answers this question because it asks for two separate counts."
+  }
+]
+</script>
 <script>
 "use strict";
 const get = id => document.getElementById(id);
 const samples = JSON.parse(get("samples").textContent);
-const labels = new Map([...get("votes").children].map(b => [b.value, b.textContent]));
-let cases = samples, index = 0, votes = new Map(), dirty = false;
+const answerSamples = JSON.parse(get("answer-samples").textContent);
+const demoVotes = new Map([[samples, new Map()], [answerSamples, new Map()]]);
+const buttons = [...get("votes").children];
+let cases = location.hash === "#answers" ? answerSamples : samples;
+let index = 0, votes = demoVotes.get(cases), dirty = false;
+
+function choices() {
+  return "answer" in cases[0] ? ["responsive","nonresponsive","unclear"] : ["supported","unsupported","unclear"];
+}
+const verdictLabel = value => value[0].toUpperCase() + value.slice(1);
 
 function render() {
-  const row = cases[index], demo = cases === samples;
-  get("counter").textContent = (demo ? "Example " : "Claim ") + (index + 1) + " of " + cases.length;
+  const row = cases[index], demo = demoVotes.has(cases), answer = "answer" in row;
+  const kind = answer ? "Answer" : "Claim";
+  get("topic").textContent = answer ? "answers" : "citations";
+  get("answer-guide").hidden = !answer;
+  get("citation-guide").hidden = answer;
+  get("switch").hidden = !demo;
+  get("switch").textContent = answer ? "Try citation review" : "Try answer review";
+  get("counter").textContent = (demo ? "Example" : kind) + " " + (index + 1) + " of " + cases.length;
   get("question").textContent = row.question;
-  get("claim").textContent = row.text;
-  get("sources").replaceChildren(...row.citations.map((c, i) => {
+  get("kind").textContent = kind;
+  get("claim").textContent = answer ? row.answer : row.text;
+  get("sources").hidden = answer;
+  get("sources").replaceChildren(...(row.citations || []).map((c, i) => {
     const section = document.createElement("section");
     const label = document.createElement("div");
     label.className = "label";
@@ -186,16 +230,22 @@ function render() {
     section.append(label, details, quote);
     return section;
   }));
+  get("votes").setAttribute("aria-label", answer ? "Answer relevance" : "Citation verdict");
+  choices().forEach((value,i) => {
+    buttons[i].value = value;
+    buttons[i].textContent = verdictLabel(value);
+  });
   get("previous").disabled = index === 0;
   get("actions").hidden = demo;
+  const about = answer ? "Two examples from a fictional filing." : "Four examples from SEC filings with shortened passages.";
   get("hint").textContent = demo
-    ? "Four examples from SEC filings with shortened passages. Open a prepared FDRE review file to judge your own claims locally."
+    ? about + " Open a prepared FDRE file to review your own answers or citations locally."
     : "Your file stays in this tab. Download votes before closing. To continue, reopen the same review file and load your saved votes.";
   update();
 }
 function update() {
   const row = cases[index], vote = votes.get(index);
-  for (const button of get("votes").children) button.setAttribute("aria-pressed", button.value === vote);
+  for (const button of buttons) button.setAttribute("aria-pressed", button.value === vote);
   get("progress").textContent = votes.size + " reviewed";
   get("bar").max = cases.length;
   get("bar").value = votes.size;
@@ -204,9 +254,10 @@ function update() {
   get("saved").hidden = true;
   get("save").textContent = complete ? "Download verdicts" : "Download progress";
   get("next").disabled = last && (complete || (!vote && votes.size === cases.length - 1));
-  get("next").textContent = last && !complete ? "Next unreviewed" : "Next claim →";
-  get("feedback").textContent = cases === samples && vote
-    ? labels.get(row.expected) + ". " + row.note
+  const next = "answer" in row ? "Next answer →" : "Next claim →";
+  get("next").textContent = last && !complete ? "Next unreviewed" : next;
+  get("feedback").textContent = demoVotes.has(cases) && vote
+    ? verdictLabel(row.expected) + ". " + row.note
     : complete ? "Review complete. Download the verdicts to score this run." : "";
 }
 function move(next) {
@@ -215,37 +266,54 @@ function move(next) {
   get("question").focus({preventScroll:true});
   get("position").scrollIntoView({block:"nearest"});
 }
+get("switch").onclick = () => {
+  cases = cases === samples ? answerSamples : samples;
+  votes = demoVotes.get(cases);
+  index = 0;
+  get("error").textContent = "";
+  render();
+};
 get("previous").onclick = () => move(index - 1);
 get("next").onclick = () => move(index + 1 < cases.length ? index + 1 : cases.findIndex((_, i) => !votes.has(i)));
-for (const button of get("votes").children) {
+for (const button of buttons) {
   button.onclick = () => {
     if (votes.get(index) === button.value) return;
     votes.set(index, button.value);
-    dirty = cases !== samples;
+    dirty = !demoVotes.has(cases);
     update();
   };
 }
 
-// Match FDRE's sorted, compact UTF-8 JSON over the question, claim and ordered evidence.
+// Match the two FDRE review IDs. Answer reviews never include citations or an answer key.
+const text = x => typeof x === "string" && x.trim();
+function reviewJSON(row, invalid) {
+  const {question, answer, text:claim, citations} = row;
+  if ("answer" in row) {
+    if (Object.keys(row).length !== 3 || !text(answer)) throw invalid;
+    return JSON.stringify({answer, question});
+  }
+  const fields = ["id","revision","text","ticker","company_name","accession_number","filing_date","section"];
+  if (Object.keys(row).length !== 4 || !text(claim) || !Array.isArray(citations) || !citations.length) throw invalid;
+  const ids = new Set();
+  for (const c of citations) {
+    if (!c || !text(c.id) || ids.has(c.id) || !text(c.text) ||
+        !Number.isSafeInteger(c.revision) || c.revision < 0 ||
+        Object.keys(c).some(key => !fields.includes(key)) ||
+        fields.slice(3).some(key => !(key === "company_name" && !(key in c)) &&
+          c[key] !== null && typeof c[key] !== "string")) throw invalid;
+    ids.add(c.id);
+  }
+  return JSON.stringify({question, text:claim, citations}, [...fields,"question","citations"].sort());
+}
 async function validate(rows) {
   const seen = new Set();
-  const text = x => typeof x === "string" && x.trim();
-  const fields = ["id","revision","text","ticker","company_name","accession_number","filing_date","section"];
+  const answers = "answer" in rows[0];
   for (const [i, row] of rows.entries()) {
     const invalid = new Error("Invalid or changed review on line " + (i + 1) + ". Prepare the file again.");
-    const {review_id, question, text:claim, citations} = row;
-    if (!text(review_id) || seen.has(review_id) || Object.keys(row).length !== 4 ||
-        !text(question) || !text(claim) || !Array.isArray(citations) || !citations.length) throw invalid;
-    const ids = new Set();
-    for (const c of citations) {
-      if (!c || !text(c.id) || ids.has(c.id) || !text(c.text) ||
-          !Number.isSafeInteger(c.revision) || c.revision < 0 ||
-          Object.keys(c).some(key => !fields.includes(key)) ||
-          fields.slice(3).some(key => !(key === "company_name" && !(key in c)) &&
-            c[key] !== null && typeof c[key] !== "string")) throw invalid;
-      ids.add(c.id);
-    }
-    const json = JSON.stringify({question, text:claim, citations}, [...fields,"question","citations"].sort());
+    const {review_id, question} = row;
+    if (!text(review_id) || seen.has(review_id) || !text(question)) throw invalid;
+    if (answers !== ("answer" in row)) throw new Error("Use separate files for answer and citation reviews.");
+    const json = reviewJSON(row, invalid);
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
     const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
     if (hex !== review_id) throw invalid;
@@ -257,12 +325,16 @@ function restore(rows) {
   const loaded = new Map();
   for (const {review_id,verdict} of rows) {
     const pos = positions.get(review_id);
-    if (pos === undefined || loaded.has(pos) || !labels.has(verdict)) {
+    if (pos === undefined || loaded.has(pos) || !choices().includes(verdict)) {
       throw new Error("These votes do not match this review file.");
     }
     loaded.set(pos,verdict);
   }
   return loaded;
+}
+function keyCount(json) {
+  // Each colon outside a string is an object member. Duplicate names vanish on parsing.
+  return json.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length - 1;
 }
 function choose(resume) {
   const input = get("file");
@@ -279,9 +351,9 @@ function choose(resume) {
         try {
           const row = JSON.parse(line);
           if (row && typeof row === "object" && !Array.isArray(row)) {
-            // Resume only our own exports. JSON.parse alone silently drops duplicate keys.
+            if (!resume && keyCount(line) === keyCount(JSON.stringify(row))) return row;
             const {review_id, verdict} = row;
-            if (!resume || line === JSON.stringify({review_id, verdict})) return row;
+            if (resume && line === JSON.stringify({review_id, verdict})) return row;
           }
         } catch {}
         throw new Error((resume ? "Expected a saved vote" : "Expected a JSON object") + " on line " + (i + 1) + ".");
@@ -308,7 +380,8 @@ get("save").onclick = () => {
   const rows = [...votes].map(([i,verdict]) => JSON.stringify({review_id:cases[i].review_id, verdict}));
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], {type:"application/x-ndjson"}));
-  link.download = votes.size === cases.length ? "verdicts.jsonl" : "progress.jsonl";
+  const name = votes.size === cases.length ? "verdicts.jsonl" : "progress.jsonl";
+  link.download = "answer" in cases[0] ? "answer-" + name : name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   get("saved").hidden = !dirty;

@@ -108,6 +108,9 @@ uses this check on real SEC disclosures. [Try four recorded questions offline](d
 [Review citations in your browser](https://kenchengkc.github.io/temporal-correctness/claims.html).
 Compare the same claim against two passages, or open a prepared FDRE review
 file and export verdicts for the [support check](docs/answers.md#check-whether-the-citation-supports-the-claim).
+Even a supported answer can miss the question. [Try the same answer against two questions](https://kenchengkc.github.io/temporal-correctness/claims.html#answers)
+and [check for regressions](docs/answers.md#check-whether-the-answer-addresses-the-question)
+when a new version drops a useful answer or starts answering a different question.
 
 ### Start from MLflow
 

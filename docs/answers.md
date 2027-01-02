@@ -56,13 +56,15 @@ revision-answers \
 
 Omit the baseline arguments to diagnose one run. Exact clause matches
 (`--claims`) and [claim support](#check-whether-the-citation-supports-the-claim)
-(`--support`) are independent, optional checks. Supply the same kinds of
-assessments for each run. With a baseline, a net gain can still fail the check.
+(`--support`) are independent, optional checks. A support file can also
+include [answer relevance](#check-whether-the-answer-addresses-the-question).
+Supply the same kinds of assessments for each run. With a baseline, a net
+gain can still fail the check.
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | The export is valid. In a comparison, no paired check regressed. |
-| 1 | A question lost a reviewed citation, expected abstention or assessed clause, or gained an unverified answer. Read `changes.regressions`, `changes.claims.regressions` and `changes.support.regressions` for the affected IDs. |
+| 1 | A question lost a reviewed citation, expected abstention, assessed clause or useful answer, or gained an unverified or nonresponsive answer. Check the `regressions` arrays under `changes` and its `claims`, `support` and `relevance` entries for the affected IDs. |
 | 2 | The inputs cannot be compared. Correct the reported error before scoring. |
 
 The JSON report includes each query ID, trace ID, decision and first matching
@@ -130,6 +132,54 @@ overall set of sources stays the same. When comparing support on the same
 trace ID, both runs must agree on the question, ordered claims and citation
 identities. Use a fresh trace ID for changed answers. The audit relies on
 the producer to hash the exact text and the reviewer to judge support.
+
+## Check whether the answer addresses the question
+
+Suppose a question asks for total sales in dollars. “Sales rose 5%.”
+quotes the filing exactly but gives only the growth rate. The claim is
+supported and the answer is nonresponsive. [Try the answer reviewer](https://kenchengkc.github.io/temporal-correctness/claims.html#answers)
+on two questions that share the same answer. It also opens local files from
+FDRE's `claim_review prepare --relevance` command. Export the votes and
+pass that file to `claim_review score --relevance` alongside the support votes.
+
+Assess the whole answer against the question. Add `answer_relevance` to
+each support row, including every baseline row in a comparison. Use
+`responsive` when the answer addresses the request, `nonresponsive` when
+it misses the request and `unclear` when the reviewer cannot tell. Use
+`abstained` exactly when the trace records a decline. Omit the field from
+every row to skip this check.
+
+For relevance reviews, record `answer_sha256` in the `answer` span outputs
+and at the top level of the matching support row. Hash the exact UTF-8 bytes
+of the emitted answer, including whitespace and repeated claims, and use
+lowercase hexadecimal. This catches edits that leave the claim list unchanged.
+The two digests must match. Omit both for abstentions. For a support-only
+review, omit both answer fields from the support file. Traces may still
+carry the digest on emitted answers.
+
+```json
+{"query_id":"sales","trace_id":"tr-00000000000000000000000000000002","answer_relevance":"nonresponsive","answer_sha256":"db72bd020ee54f8a36ab18d79ed68d1ea4cf2ebcc382f810a3d8bcc5b573f390","claims":[{"sha256":"db72bd020ee54f8a36ab18d79ed68d1ea4cf2ebcc382f810a3d8bcc5b573f390","citations":[{"id":"sales-7","revision":1}],"verdict":"supported"}]}
+```
+
+```sh
+revision-answers --corpus after/corpus.jsonl --queries after/queries.jsonl \
+  --traces after/traces.jsonl --support after/support.jsonl \
+  --baseline before/traces.jsonl --baseline-support before/support.jsonl
+```
+
+`summary.relevance.answers` counts each verdict across the full roster.
+`supported_nonresponsive` and `supported_responsive` count answers with
+all claims supported. Their `answerable_` counterparts exclude requests
+marked for abstention. Divide `answerable_supported_responsive` by
+`summary.answerable` to measure yield, including retrieval misses.
+These are supplied judgments. The audit does not infer correctness from text.
+
+`changes.relevance.regressions` lists questions that newly receive a
+nonresponsive or unclear answer, even after a previous decline. It also
+lists answerable questions that lose a supported, responsive answer,
+including losses to abstention. The reverse changes count as improvements.
+Any regression fails the comparison. The citation, clause and support
+checks still apply independently.
 
 ## Read the diagnosis
 

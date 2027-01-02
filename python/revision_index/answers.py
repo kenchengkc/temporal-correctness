@@ -23,6 +23,7 @@ from .retrieval import _identity, _time
 
 _STAGES = ("search", "retrieve", "context", "citations")
 _VERDICTS = ("supported", "unclear", "unsupported")
+_RELEVANCE = ("responsive", "nonresponsive", "unclear", "abstained")
 _Claim = tuple[str, tuple[Reference, ...]]
 
 
@@ -39,6 +40,7 @@ class _Emission:
     query_id: str
     citations: tuple[Reference, ...]
     claims: tuple[_Claim, ...]
+    answer_sha256: str | None
 
 
 class _Result(TypedDict):
@@ -53,6 +55,7 @@ class _Result(TypedDict):
     claim_contains_reference: NotRequired[bool]
     claim_support: NotRequired[list[str]]
     answer_support: NotRequired[str]
+    answer_relevance: NotRequired[str]
 
 
 def _read(
@@ -231,7 +234,7 @@ def _run(
 ) -> dict[str, _Result]:
     results: dict[str, _Result] = {}
     traces: set[str] = set()
-    emitted: dict[str, tuple[_Claim, ...]] = {}
+    emitted: dict[str, _Emission] = {}
 
     def add(row: dict[str, Any]) -> None:
         trace_id, answer, retrieve, search = _chain(row, digests)
@@ -263,15 +266,20 @@ def _run(
             raise ValueError("emitted answer must have citations")
         if not set(stages["citations"]).issubset(stages["context"]):
             raise ValueError("citation outside generator context")
+        digest = None
+        if "answer_sha256" in outputs:
+            if abstained:
+                raise ValueError("abstention cannot include answer_sha256")
+            digest = _digest(outputs, "answer_sha256")
         if "claims" in outputs or support is not None:
             claims = _bindings(outputs["claims"], stages["citations"])
             if support is not None:
-                identity = _Emission(key, stages["citations"], claims)
+                identity = _Emission(key, stages["citations"], claims, digest)
                 if reviewed.setdefault(answer.trace_hex, identity) != identity:
                     raise ValueError(
-                        "trace ID reused with different query, claims or citations"
+                        "trace ID reused with different query, answer, claims or citations"
                     )
-                emitted[key] = claims
+                emitted[key] = identity
 
         ranks: dict[str, int | None] = {}
         for stage, refs in stages.items():
@@ -333,12 +341,12 @@ def _clause(row: dict[str, Any], result: _Result) -> None:
     result["claim_contains_reference"] = matched
 
 
-def _support(row: dict[str, Any], result: _Result, emitted: tuple[_Claim, ...]) -> None:
+def _support(row: dict[str, Any], result: _Result, emitted: _Emission) -> None:
     claims = row["claims"]
-    if not isinstance(claims, list) or len(claims) != len(emitted):
+    if not isinstance(claims, list) or len(claims) != len(emitted.claims):
         raise ValueError("expected one verdict for every emitted claim")
     verdicts: list[str] = []
-    for item, expected in zip(claims, emitted, strict=True):
+    for item, expected in zip(claims, emitted.claims, strict=True):
         claim = _fields(item, "claim assessment")
         if _binding(claim) != expected:
             raise ValueError("claim digest, citations or order differs from trace")
@@ -348,6 +356,20 @@ def _support(row: dict[str, Any], result: _Result, emitted: tuple[_Claim, ...]) 
         verdicts.append(verdict)
     result["claim_support"] = verdicts
     result["answer_support"] = max(verdicts, key=_VERDICTS.index, default="abstained")
+    if "answer_sha256" in row and "answer_relevance" not in row:
+        raise ValueError("answer_sha256 requires an answer_relevance verdict")
+    if "answer_relevance" in row:
+        relevance = _text(row["answer_relevance"], "answer_relevance")
+        if relevance not in _RELEVANCE:
+            raise ValueError("invalid answer_relevance")
+        if (relevance == "abstained") != result["abstained"]:
+            raise ValueError("answer_relevance conflicts with traced abstention")
+        if result["abstained"]:
+            if "answer_sha256" in row:
+                raise ValueError("abstention cannot include answer_sha256")
+        elif _digest(row, "answer_sha256") != emitted.answer_sha256:
+            raise ValueError("answer_sha256 missing from or different in trace")
+        result["answer_relevance"] = relevance
 
 
 def _summary(
@@ -382,13 +404,41 @@ def _summary(
             "claims": {v: claims[v] for v in _VERDICTS},
             "answers": {v: answers[v] for v in (*_VERDICTS, "abstained")},
         }
+    if any("answer_relevance" in r for r in results.values()):
+        relevance = Counter(r["answer_relevance"] for r in results.values())
+        supported = {
+            key: r["answer_relevance"]
+            for key, r in results.items()
+            if r["answer_support"] == "supported"
+        }
+        counts = Counter(supported.values())
+        answerable = Counter(
+            v for k, v in supported.items() if not questions[k].should_abstain
+        )
+        summary["relevance"] = {
+            "answers": {v: relevance[v] for v in _RELEVANCE},
+            "supported_responsive": counts["responsive"],
+            "supported_nonresponsive": counts["nonresponsive"],
+            "answerable_supported_responsive": answerable["responsive"],
+            "answerable_supported_nonresponsive": answerable["nonresponsive"],
+        }
     return summary
 
 
 def _changes(
     before: dict[str, _Result], after: dict[str, _Result], stage: str | None = None
 ) -> dict[str, list[str]]:
-    def passed(result: _Result) -> bool:
+    def score(result: _Result) -> int:
+        if stage == "relevance":
+            # A decline prevents a miss but can also remove a useful answer.
+            if result["answer_relevance"] in {"nonresponsive", "unclear"}:
+                return -1
+            if (
+                result["answer_support"] == "supported"
+                and result["diagnosis"] != "unexpected_answer"
+            ):
+                return 1
+            return 0
         if stage == "claims":
             return result["claim_contains_reference"]
         if stage == "support":
@@ -397,9 +447,12 @@ def _changes(
             return result["first_rank"][stage] is not None
         return result["diagnosis"] in {"cited_reference", "intentional_abstention"}
 
-    old = {key for key, result in before.items() if passed(result)}
-    new = {key for key, result in after.items() if passed(result)}
-    return {"improvements": sorted(new - old), "regressions": sorted(old - new)}
+    old = {key: score(result) for key, result in before.items()}
+    new = {key: score(result) for key, result in after.items()}
+    return {
+        "improvements": sorted(key for key in old if new[key] > old[key]),
+        "regressions": sorted(key for key in old if new[key] < old[key]),
+    }
 
 
 def main() -> int:
@@ -417,12 +470,14 @@ def main() -> int:
         "--baseline-claims", type=Path, help="claim assessments for --baseline (JSONL)"
     )
     parser.add_argument(
-        "--support", type=Path, help="per-claim support verdicts for --traces (JSONL)"
+        "--support",
+        type=Path,
+        help="claim support and optional answer relevance for --traces (JSONL)",
     )
     parser.add_argument(
         "--baseline-support",
         type=Path,
-        help="per-claim support verdicts for --baseline (JSONL)",
+        help="claim support and optional answer relevance for --baseline (JSONL)",
     )
     args = parser.parse_args()
     if args.baseline_claims and not args.baseline:
@@ -445,6 +500,16 @@ def main() -> int:
             if args.baseline
             else None
         )
+        relevance = {
+            "answer_relevance" in result
+            for run in (after, before)
+            if run is not None
+            for result in run.values()
+        }
+        if len(relevance) > 1:
+            raise ValueError(
+                "include answer_relevance on every support row of both runs or none"
+            )
         if args.claims:
             _assess(args.claims, after, _clause)
             if before is not None:
@@ -467,8 +532,12 @@ def main() -> int:
             **overall,
             stages={stage: _changes(before, after, stage) for stage in _STAGES},
         )
-        for name, path in (("claims", args.claims), ("support", args.support)):
-            if path:
+        for name, enabled in (
+            ("claims", args.claims),
+            ("support", args.support),
+            ("relevance", True in relevance),
+        ):
+            if enabled:
                 comparison = _changes(before, after, name)
                 changes[name] = comparison
                 failed = failed or bool(comparison["regressions"])

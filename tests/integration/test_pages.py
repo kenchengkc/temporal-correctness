@@ -122,6 +122,16 @@ def test_citation_review_keeps_the_claim_fixed_when_the_source_changes(site: Pat
     assert "expense" in tax["text"] and "benefit" in tax["citations"][0]["text"]
 
 
+def test_answer_review_keeps_the_answer_fixed_when_the_scope_changes(site: Path) -> None:
+    page = (site / "claims.html").read_text(encoding="utf-8")
+    overlap, separate = embedded(page, "answer-samples")
+    assert overlap["answer"] == separate["answer"]
+    assert "both" in overlap["question"] and "both" not in separate["question"]
+    assert overlap["expected"] == "nonresponsive"
+    assert separate["expected"] == "responsive"
+    assert "citations" not in overlap and "citations" not in separate
+
+
 def test_rollout_against_saved_exact_rankings(site: Path) -> None:
     report = embedded((site / "rollout.html").read_text(), "comparison")
     queries = report["queries"]

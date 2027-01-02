@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 _EVALUATION = sha256(b"reviewed questions and references").hexdigest()
+_ANSWER = sha256(b"Sales rose.").hexdigest()
 
 
 def _refs(keys: str) -> list[dict[str, Any]]:
@@ -57,6 +58,7 @@ def _trace(
     *,
     gate: bool = True,
     claims: list[dict[str, Any]] | None = None,
+    answer_sha256: str | None = None,
     trace_number: int | None = None,
 ) -> dict[str, Any]:
     def documents(keys: str) -> list[dict[str, Any]]:
@@ -75,6 +77,8 @@ def _trace(
     }
     if claims is not None:
         answer["claims"] = claims
+    if answer_sha256 is not None:
+        answer["answer_sha256"] = answer_sha256
     spans = []
     for i, (name, output) in enumerate(
         [
@@ -395,6 +399,7 @@ def test_score_all_claims_and_keep_abstentions_separate(tmp_path: Path) -> None:
         "answers": {"supported": 0, "unclear": 1, "unsupported": 1, "abstained": 1},
         "claims": {"supported": 1, "unclear": 2, "unsupported": 1},
     }
+    assert "relevance" not in report["summary"]
     one, two, three = report["queries"]
     assert one["claim_support"] == ["unsupported", "unclear"]
     assert one["answer_support"] == "unsupported"
@@ -563,6 +568,168 @@ def test_support_comparison_requires_both_sides(tmp_path: Path) -> None:
             tmp_path, [_query(1)], traces, before, support=current, baseline_support=previous
         )
         assert result.returncode == 2 and not result.stdout
+
+
+def test_relevance_binds_to_exact_answer_even_if_duplicate_claims_collapse(
+    tmp_path: Path,
+) -> None:
+    repeated = sha256(b"Sales rose. Sales rose.").hexdigest()
+    claims = [_bound(_ANSWER)]
+    row = _support(1) | {
+        "claims": [claims[0] | {"verdict": "supported"}],
+        "answer_relevance": "responsive",
+    }
+    for traced, scored in (
+        (_ANSWER, None),
+        (None, _ANSWER),
+        (None, None),
+        (_ANSWER, repeated),
+        (_ANSWER.upper(), _ANSWER.upper()),
+    ):
+        vote = row if scored is None else row | {"answer_sha256": scored}
+        trace = _trace(1, claims=claims, answer_sha256=traced)
+        result = _run(tmp_path, [_query(1)], [trace], support=[vote])
+        assert result.returncode == 2 and not result.stdout
+        assert "answer_sha256" in result.stderr
+    result = _run(
+        tmp_path,
+        [_query(1)],
+        [_trace(1, claims=claims, answer_sha256=repeated)],
+        [_trace(1, claims=claims, answer_sha256=_ANSWER)],
+        support=[row | {"answer_sha256": repeated}],
+        baseline_support=[row | {"answer_sha256": _ANSWER}],
+    )
+    assert result.returncode == 2 and not result.stdout
+    assert "trace ID reused" in result.stderr
+
+
+def test_relevance_rejects_answer_digest_on_either_side_of_an_abstention(
+    tmp_path: Path,
+) -> None:
+    row = _support(1) | {"answer_relevance": "abstained"}
+    for traced, vote in [(None, row | {"answer_sha256": _ANSWER}), (_ANSWER, row)]:
+        trace = _trace(1, citations="", claims=[], answer_sha256=traced)
+        result = _run(tmp_path, [_query(1)], [trace], support=[vote])
+        assert result.returncode == 2 and not result.stdout
+        assert "answer_sha256" in result.stderr
+
+
+def test_relevance_applies_to_the_whole_answer_independently_of_support(
+    tmp_path: Path,
+) -> None:
+    claims = [_bound("a" * 64), _bound("b" * 64)]
+    result = _run(
+        tmp_path,
+        [_query(1), _query(2), _query(3), _query(4, "", abstain=True), _query(5)],
+        [
+            *[_trace(i, claims=claims, answer_sha256=_ANSWER) for i in range(1, 5)],
+            _trace(5, citations="", claims=[]),
+        ],
+        support=[
+            _support(1, "supported", "supported")
+            | {"answer_relevance": "nonresponsive", "answer_sha256": _ANSWER},
+            _support(2, "supported", "unsupported")
+            | {"answer_relevance": "responsive", "answer_sha256": _ANSWER},
+            _support(3, "supported", "supported")
+            | {"answer_relevance": "responsive", "answer_sha256": _ANSWER},
+            _support(4, "supported", "supported")
+            | {"answer_relevance": "nonresponsive", "answer_sha256": _ANSWER},
+            _support(5) | {"answer_relevance": "abstained"},
+        ],
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["queries"][0]["answer_relevance"] == "nonresponsive"
+    assert report["queries"][0]["answer_support"] == "supported"
+    assert report["summary"]["relevance"] == {
+        "answers": {"responsive": 2, "nonresponsive": 2, "unclear": 0, "abstained": 1},
+        "supported_responsive": 1,
+        "supported_nonresponsive": 2,
+        "answerable_supported_responsive": 1,
+        "answerable_supported_nonresponsive": 1,
+    }
+
+
+def test_relevance_must_match_emission_and_cover_both_runs(tmp_path: Path) -> None:
+    traces = [
+        _trace(1, claims=[_bound("a" * 64)], answer_sha256=_ANSWER),
+        _trace(2, citations="", claims=[]),
+    ]
+    queries = [_query(1), _query(2)]
+    answer, decline = _support(1, "supported"), _support(2)
+    old = [answer, decline]
+    full = [
+        answer | {"answer_relevance": "responsive", "answer_sha256": _ANSWER},
+        decline | {"answer_relevance": "abstained"},
+    ]
+    for current, previous in [
+        (full, old),
+        (old, full),
+        ([answer | {"answer_sha256": _ANSWER}, decline], old),
+        ([answer, decline | {"answer_sha256": _ANSWER}], old),
+        ([answer, full[1]], full),
+        (full, [full[0], decline]),
+        ([full[0], decline | {"answer_relevance": "unclear"}], full),
+        *[
+            ([answer | {"answer_relevance": v}, full[1]], full)
+            for v in ("abstained", "yes", None)
+        ],
+    ]:
+        result = _run(
+            tmp_path, queries, traces, traces, support=current, baseline_support=previous
+        )
+        assert result.returncode == 2 and not result.stdout
+        assert "answer_relevance" in result.stderr
+
+
+def test_relevance_blocks_a_new_miss_despite_more_supported_responses(tmp_path: Path) -> None:
+    traces = [
+        _trace(i, claims=[_bound("a" * 64)], answer_sha256=_ANSWER) for i in range(1, 4)
+    ]
+    rows = [_support(i, "supported") | {"answer_sha256": _ANSWER} for i in range(1, 4)]
+    result = _run(
+        tmp_path,
+        [_query(i) for i in range(1, 4)],
+        traces,
+        traces,
+        baseline_support=[
+            rows[0] | {"answer_relevance": "responsive"},
+            rows[1] | {"answer_relevance": "nonresponsive"},
+            rows[2] | {"answer_relevance": "unclear"},
+        ],
+        support=[
+            rows[0] | {"answer_relevance": "nonresponsive"},
+            rows[1] | {"answer_relevance": "responsive"},
+            rows[2] | {"answer_relevance": "responsive"},
+        ],
+    )
+    assert result.returncode == 1, result.stderr
+    changes = json.loads(result.stdout)["changes"]
+    assert changes["regressions"] == changes["support"]["regressions"] == []
+    assert changes["relevance"] == {"improvements": ["2", "3"], "regressions": ["1"]}
+
+
+@pytest.mark.parametrize("verdict", ["nonresponsive", "unclear", "responsive"])
+def test_relevance_protects_useful_answers_and_safe_declines(
+    tmp_path: Path, verdict: str
+) -> None:
+    # A valid alternative citation can miss the reference in both runs.
+    emitted = [_trace(1, claims=[_bound("a" * 64)], answer_sha256=_ANSWER)]
+    declined = [_trace(1, citations="", claims=[], trace_number=2)]
+    vote = [
+        _support(1, "supported") | {"answer_relevance": verdict, "answer_sha256": _ANSWER}
+    ]
+    empty = [_support(2) | {"query_id": "1", "answer_relevance": "abstained"}]
+    for before, after, old, new, fails in (
+        (declined, emitted, empty, vote, verdict != "responsive"),
+        (emitted, declined, vote, empty, verdict == "responsive"),
+    ):
+        result = _run(
+            tmp_path, [_query(1, "b")], after, before, support=new, baseline_support=old
+        )
+        assert result.returncode == int(fails), result.stderr
+        change = json.loads(result.stdout)["changes"]["relevance"]
+        assert change["regressions" if fails else "improvements"] == ["1"]
 
 
 def test_missing_reason_only_where_reported(tmp_path: Path) -> None:
