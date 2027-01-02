@@ -54,20 +54,66 @@ revision-answers \
   > report.json
 ```
 
-Omit both baseline arguments to diagnose one run. Omit both claims files
-when only passage-level judgments are available. With a baseline, a net gain
-can still fail the check.
+Omit the baseline arguments to diagnose one run. Exact clause matches
+(`--claims`) and [claim support](#check-whether-the-citation-supports-the-claim)
+(`--support`) are independent, optional checks. Supply the same kinds of
+assessments for each run. With a baseline, a net gain can still fail the check.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | The export is valid. In a comparison, no previously passing question lost a reviewed citation, expected abstention or assessed clause. |
-| 1 | A paired regression occurred. Read `changes.regressions` and `changes.claims.regressions` for the affected IDs. |
+| 0 | The export is valid. In a comparison, no paired check regressed. |
+| 1 | A question lost a reviewed citation, expected abstention or assessed clause, or gained an unverified answer. Read `changes.regressions`, `changes.claims.regressions` and `changes.support.regressions` for the affected IDs. |
 | 2 | The inputs cannot be compared. Correct the reported error before scoring. |
 
 The JSON report includes each query ID, trace ID, decision and first matching
 rank at each stage. Ranks start at one. A null rank means no reviewed hit.
 `changes.stages` records earlier-stage losses separately because a neighbor
 can rescue a search miss. A single run can score poorly and exit 0.
+
+## Check whether the citation supports the claim
+
+A passage says sales rose 5%. A model cites it and writes "Sales rose 15%."
+The citation still hits the reviewed source. A reviewer can flag the claim
+as unsupported and block that change.
+
+Add `--support after/support.jsonl --baseline-support before/support.jsonl`
+to the comparison. This requires two records from each run.
+
+1. In each `answer` span's outputs, include a `claims` array in emission
+   order. Each claim has a `sha256` digest of its exact UTF-8 text and a
+   nonempty list of distinct `citations`. A passage can support several
+   claims. Together these lists must cover exactly the answer's citations.
+   Combine identical claims into one entry with all their citations. The
+   audit checks this structure whenever present.
+2. In the support file, write one JSON line per query with the same trace ID.
+   Keep the claims in order and copy each digest and its ordered list of
+   citation IDs and revisions. Assess each claim against those sources and
+   add a `verdict` of `supported`, `unsupported` or `unclear`. For an
+   abstention write `"claims":[]` in both records.
+
+For the claim above, the support file could contain this row.
+
+```json
+{"query_id":"sales","trace_id":"tr-00000000000000000000000000000001","claims":[{"sha256":"4b09587dff3bae3b7b62bfcd34bfd0c80b099b22962e08aa71a6e4ffe910d9b2","citations":[{"id":"sales-7","revision":1}],"verdict":"unsupported"}]}
+```
+
+The report lists `claim_support` in emission order. An answer's
+`answer_support` is `unsupported` if any claim is unsupported, then
+`unclear` if any claim is unclear, otherwise `supported`. Abstentions
+count as `abstained` with zero claims. Compare `summary.support.claims`
+and `summary.support.answers` to see both denominators.
+
+`changes.support.regressions` lists previously supported or abstained
+questions that now have an unsupported or unclear answer. The reverse
+counts as an improvement. Abstaining more often can improve this measure
+and still lose citations, which fail the comparison independently.
+Support alone cannot tell whether an answer addresses the question.
+
+The audit rejects stale verdicts even if two claims swap citations and the
+overall set of sources stays the same. When comparing support on the same
+trace ID, both runs must agree on the question, ordered claims and citation
+identities. Use a fresh trace ID for changed answers. The audit relies on
+the producer to hash the exact text and the reviewer to judge support.
 
 ## Read the diagnosis
 

@@ -22,6 +22,8 @@ from .replay import Reference
 from .retrieval import _identity, _time
 
 _STAGES = ("search", "retrieve", "context", "citations")
+_VERDICTS = ("supported", "unclear", "unsupported")
+_Claim = tuple[str, tuple[Reference, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +32,13 @@ class _Question:
     should_abstain: bool
     relevant: frozenset[Reference]
     missing_reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Emission:
+    query_id: str
+    citations: tuple[Reference, ...]
+    claims: tuple[_Claim, ...]
 
 
 class _Result(TypedDict):
@@ -42,6 +51,8 @@ class _Result(TypedDict):
     diagnosis: str
     missing_reason: NotRequired[str]
     claim_contains_reference: NotRequired[bool]
+    claim_support: NotRequired[list[str]]
+    answer_support: NotRequired[str]
 
 
 def _read(
@@ -82,6 +93,33 @@ def _refs(row: dict[str, Any], key: str) -> tuple[Reference, ...]:
     return tuple(_reference(_fields(item, key)) for item in raw)
 
 
+def _digest(row: dict[str, Any], name: str) -> str:
+    digest = _text(row.get(name), name)
+    if not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError(f"expected a lowercase SHA-256 digest for {name}")
+    return digest
+
+
+def _binding(claim: dict[str, Any]) -> _Claim:
+    return _digest(claim, "sha256"), _refs(claim, "citations")
+
+
+def _bindings(raw: object, citations: tuple[Reference, ...]) -> tuple[_Claim, ...]:
+    if not isinstance(raw, list):
+        raise ValueError("expected an array of claims")
+    claims = tuple(_binding(_fields(item, "claim")) for item in raw)
+    if len({digest for digest, _ in claims}) != len(claims):
+        raise ValueError("duplicate claim digest")
+    cited: set[Reference] = set()
+    for _, refs in claims:
+        if not refs or len(set(refs)) != len(refs):
+            raise ValueError("each claim must have distinct citations")
+        cited.update(refs)
+    if cited != set(citations):
+        raise ValueError("claim citations differ from answer citations")
+    return claims
+
+
 def _questions(path: Path) -> tuple[dict[str, str], dict[str, _Question]]:
     questions: dict[str, _Question] = {}
     digests: dict[str, str] = {}
@@ -91,9 +129,7 @@ def _questions(path: Path) -> tuple[dict[str, str], dict[str, _Question]]:
         if key in questions:
             raise ValueError(f"duplicate query {key!r}")
         for name in ("snapshot", "evaluation"):
-            digest = _text(row.get(name), name)
-            if not re.fullmatch("[0-9a-f]{64}", digest):
-                raise ValueError(f"expected a lowercase SHA-256 digest for {name}")
+            digest = _digest(row, name)
             if digests.setdefault(name, digest) != digest:
                 raise ValueError(f"different {name} digests in query roster")
         abstain = _flag(row, "should_abstain")
@@ -190,9 +226,12 @@ def _run(
     digests: dict[str, str],
     questions: dict[str, _Question],
     needed: dict[Reference, int],
+    support: Path | None,
+    reviewed: dict[str, _Emission],
 ) -> dict[str, _Result]:
     results: dict[str, _Result] = {}
     traces: set[str] = set()
+    emitted: dict[str, tuple[_Claim, ...]] = {}
 
     def add(row: dict[str, Any]) -> None:
         trace_id, answer, retrieve, search = _chain(row, digests)
@@ -224,6 +263,15 @@ def _run(
             raise ValueError("emitted answer must have citations")
         if not set(stages["citations"]).issubset(stages["context"]):
             raise ValueError("citation outside generator context")
+        if "claims" in outputs or support is not None:
+            claims = _bindings(outputs["claims"], stages["citations"])
+            if support is not None:
+                identity = _Emission(key, stages["citations"], claims)
+                if reviewed.setdefault(answer.trace_hex, identity) != identity:
+                    raise ValueError(
+                        "trace ID reused with different query, claims or citations"
+                    )
+                emitted[key] = claims
 
         ranks: dict[str, int | None] = {}
         for stage, refs in stages.items():
@@ -248,26 +296,58 @@ def _run(
     _read(path, add)
     if missing := questions.keys() - results.keys():
         raise ValueError(f"{path}: missing trace for {min(missing)!r}")
+    if support is not None:
+        _assess(
+            support,
+            results,
+            lambda row, result: _support(row, result, emitted[result["query_id"]]),
+        )
     return results
 
 
-def _claims(path: Path, results: dict[str, _Result]) -> None:
+def _assess(
+    path: Path,
+    results: dict[str, _Result],
+    score: Callable[[dict[str, Any], _Result], None],
+) -> None:
+    pending = results.copy()
+
     def add(row: dict[str, Any]) -> None:
         key = _text(row.get("query_id"), "query_id")
-        result = results.get(key)
+        result = pending.pop(key, None)
         if result is None or row["trace_id"] != result["trace_id"]:
-            raise ValueError(f"claim assessment does not match trace for {key!r}")
-        if "claim_contains_reference" in result:
-            raise ValueError(f"duplicate claim assessment for {key!r}")
-        matched = _flag(row, "claim_contains_reference")
-        if matched and result["diagnosis"] != "cited_reference":
-            raise ValueError(f"claim match requires a reviewed citation for {key!r}")
-        result["claim_contains_reference"] = matched
+            raise ValueError(f"duplicate or unmatched assessment for {key!r}")
+        score(row, result)
 
     _read(path, add)
-    for key, result in results.items():
-        if "claim_contains_reference" not in result:
-            raise ValueError(f"{path}: missing claim assessment for {key!r}")
+    if pending:
+        raise ValueError(f"{path}: missing assessment for {min(pending)!r}")
+
+
+def _clause(row: dict[str, Any], result: _Result) -> None:
+    matched = _flag(row, "claim_contains_reference")
+    if matched and result["diagnosis"] != "cited_reference":
+        raise ValueError(
+            f"claim match requires a reviewed citation for {result['query_id']!r}"
+        )
+    result["claim_contains_reference"] = matched
+
+
+def _support(row: dict[str, Any], result: _Result, emitted: tuple[_Claim, ...]) -> None:
+    claims = row["claims"]
+    if not isinstance(claims, list) or len(claims) != len(emitted):
+        raise ValueError("expected one verdict for every emitted claim")
+    verdicts: list[str] = []
+    for item, expected in zip(claims, emitted, strict=True):
+        claim = _fields(item, "claim assessment")
+        if _binding(claim) != expected:
+            raise ValueError("claim digest, citations or order differs from trace")
+        verdict = _text(claim.get("verdict"), "verdict")
+        if verdict not in _VERDICTS:
+            raise ValueError("expected supported, unclear or unsupported")
+        verdicts.append(verdict)
+    result["claim_support"] = verdicts
+    result["answer_support"] = max(verdicts, key=_VERDICTS.index, default="abstained")
 
 
 def _summary(
@@ -295,6 +375,13 @@ def _summary(
     ]
     if flags:
         summary["claim_contains_reference"] = sum(flags)
+    if any("claim_support" in r for r in results.values()):
+        claims = Counter(v for r in results.values() for v in r["claim_support"])
+        answers = Counter(r["answer_support"] for r in results.values())
+        summary["support"] = {
+            "claims": {v: claims[v] for v in _VERDICTS},
+            "answers": {v: answers[v] for v in (*_VERDICTS, "abstained")},
+        }
     return summary
 
 
@@ -304,6 +391,8 @@ def _changes(
     def passed(result: _Result) -> bool:
         if stage == "claims":
             return result["claim_contains_reference"]
+        if stage == "support":
+            return result["answer_support"] in {"supported", "abstained"}
         if stage is not None:
             return result["first_rank"][stage] is not None
         return result["diagnosis"] in {"cited_reference", "intentional_abstention"}
@@ -327,22 +416,39 @@ def main() -> int:
     parser.add_argument(
         "--baseline-claims", type=Path, help="claim assessments for --baseline (JSONL)"
     )
+    parser.add_argument(
+        "--support", type=Path, help="per-claim support verdicts for --traces (JSONL)"
+    )
+    parser.add_argument(
+        "--baseline-support",
+        type=Path,
+        help="per-claim support verdicts for --baseline (JSONL)",
+    )
     args = parser.parse_args()
     if args.baseline_claims and not args.baseline:
         parser.error("--baseline-claims requires --baseline")
     if args.baseline and bool(args.claims) != bool(args.baseline_claims):
         parser.error("supply both --claims and --baseline-claims or neither")
+    if args.baseline_support and not args.baseline:
+        parser.error("--baseline-support requires --baseline")
+    if args.baseline and bool(args.support) != bool(args.baseline_support):
+        parser.error("supply both --support and --baseline-support or neither")
     try:
         digests, questions = _questions(args.queries)
         needed: dict[Reference, int] = {}
         for q in questions.values():
             _require(needed, q.relevant, q.cutoff)
-        after = _run(args.traces, digests, questions, needed)
-        before = _run(args.baseline, digests, questions, needed) if args.baseline else None
+        reviewed: dict[str, _Emission] = {}
+        after = _run(args.traces, digests, questions, needed, args.support, reviewed)
+        before = (
+            _run(args.baseline, digests, questions, needed, args.baseline_support, reviewed)
+            if args.baseline
+            else None
+        )
         if args.claims:
-            _claims(args.claims, after)
+            _assess(args.claims, after, _clause)
             if before is not None:
-                _claims(args.baseline_claims, before)
+                _assess(args.baseline_claims, before, _clause)
         _check_corpus(args.corpus, digests["snapshot"], needed)
     except INPUT_ERRORS as exc:
         parser.error(str(exc))
@@ -361,10 +467,11 @@ def main() -> int:
             **overall,
             stages={stage: _changes(before, after, stage) for stage in _STAGES},
         )
-        if args.claims:
-            claims = _changes(before, after, "claims")
-            changes["claims"] = claims
-            failed = failed or bool(claims["regressions"])
+        for name, path in (("claims", args.claims), ("support", args.support)):
+            if path:
+                comparison = _changes(before, after, name)
+                changes[name] = comparison
+                failed = failed or bool(comparison["regressions"])
         report["changes"] = changes
     print(json.dumps(report, sort_keys=True))
     return int(failed)

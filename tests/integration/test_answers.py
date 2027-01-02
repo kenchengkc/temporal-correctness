@@ -56,6 +56,8 @@ def _trace(
     citations: str = "a",
     *,
     gate: bool = True,
+    claims: list[dict[str, Any]] | None = None,
+    trace_number: int | None = None,
 ) -> dict[str, Any]:
     def documents(keys: str) -> list[dict[str, Any]]:
         return [
@@ -63,13 +65,16 @@ def _trace(
             for key in keys
         ]
 
-    trace_id = f"tr-{n:032x}"
+    trace_number = n if trace_number is None else trace_number
+    trace_id = f"tr-{trace_number:032x}"
     answer = {
         "gate_passed": gate,
         "abstained": not citations,
         "context": _refs(context),
         "citations": _refs(citations),
     }
+    if claims is not None:
+        answer["claims"] = claims
     spans = []
     for i, (name, output) in enumerate(
         [
@@ -82,7 +87,7 @@ def _trace(
         spans.append(
             {
                 "name": name,
-                "trace_id": _encoded(n, 16),
+                "trace_id": _encoded(trace_number, 16),
                 "span_id": _encoded(i),
                 "parent_span_id": _encoded(i - 1) if i > 1 else None,
                 "start_time_unix_nano": i,
@@ -108,6 +113,8 @@ def _run(
     *,
     claims: list[dict[str, Any]] | None = None,
     baseline_claims: list[dict[str, Any]] | None = None,
+    support: list[dict[str, Any]] | None = None,
+    baseline_support: list[dict[str, Any]] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     docs = [dict(ref, available_at=4 if ref["id"] == "f" else 3) for ref in _refs(corpus)]
     corpus_path = path / "corpus.jsonl"
@@ -134,6 +141,10 @@ def _run(
         args.extend(["--claims", write("claims", claims)])
     if baseline_claims is not None:
         args.extend(["--baseline-claims", write("baseline-claims", baseline_claims)])
+    if support is not None:
+        args.extend(["--support", write("support", support)])
+    if baseline_support is not None:
+        args.extend(["--baseline-support", write("baseline-support", baseline_support)])
     return subprocess.run(
         [sys.executable, "-m", "revision_index.answers", *args],
         text=True,
@@ -315,6 +326,241 @@ def test_claim_comparison_requires_both_sides(tmp_path: Path) -> None:
     ]:
         result = _run(
             tmp_path, query, traces, before, claims=current, baseline_claims=previous
+        )
+        assert result.returncode == 2 and not result.stdout
+
+
+def _bound(digest: str, citations: str = "a") -> dict[str, Any]:
+    return {"sha256": digest, "citations": _refs(citations)}
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        [],
+        [_bound("a" * 64, "")],
+        [_bound("a" * 64, "aa")],
+        [_bound("a" * 64, "b")],
+        [_bound("a" * 64, "ab")],
+        [_bound("a" * 64), _bound("a" * 64)],
+        [_bound("A" * 64)],
+        [_bound("a" * 63)],
+        [_bound("x" * 64)],
+    ],
+)
+def test_bad_claim_bindings_fail_even_without_verdicts(
+    tmp_path: Path, claims: list[dict[str, Any]]
+) -> None:
+    result = _run(tmp_path, [_query(1)], [_trace(1, claims=claims)])
+    assert result.returncode == 2 and not result.stdout
+    assert "traces.jsonl:1:" in result.stderr
+
+
+def test_every_citation_must_belong_to_a_claim(tmp_path: Path) -> None:
+    claim = _bound("a" * 64)
+    for citations in ("ab", ""):
+        trace = _trace(1, citations=citations, claims=[claim])
+        result = _run(tmp_path, [_query(1)], [trace])
+        assert result.returncode == 2 and not result.stdout
+
+
+def _support(n: int, *verdicts: str) -> dict[str, Any]:
+    return {
+        "query_id": str(n),
+        "trace_id": f"tr-{n:032x}",
+        "claims": [
+            _bound("abc"[i] * 64) | {"verdict": verdict} for i, verdict in enumerate(verdicts)
+        ],
+    }
+
+
+def test_score_all_claims_and_keep_abstentions_separate(tmp_path: Path) -> None:
+    first, second = _bound("a" * 64, "ab"), _bound("b" * 64)
+    traces = [
+        _trace(1, citations="ab", claims=[first, second]),
+        _trace(2, citations="ab", claims=[first, second]),
+        _trace(3, citations="", claims=[]),
+    ]
+    queries = [_query(1), _query(2), _query(3, "", abstain=True)]
+    without = _run(tmp_path, queries, traces)
+    assert without.returncode == 0 and "support" not in without.stdout
+    reviews = [_support(2, "supported", "unclear"), _support(1, "unsupported", "unclear")]
+    for review in reviews:
+        review["claims"][0]["citations"] = _refs("ab")
+    result = _run(tmp_path, queries, traces, support=[_support(3), *reviews])
+    assert result.returncode == 0, result.stderr
+    assert "a" * 64 not in result.stdout and "b" * 64 not in result.stdout
+    report = json.loads(result.stdout)
+    assert report["summary"]["support"] == {
+        "answers": {"supported": 0, "unclear": 1, "unsupported": 1, "abstained": 1},
+        "claims": {"supported": 1, "unclear": 2, "unsupported": 1},
+    }
+    one, two, three = report["queries"]
+    assert one["claim_support"] == ["unsupported", "unclear"]
+    assert one["answer_support"] == "unsupported"
+    assert two["answer_support"] == "unclear"
+    assert three["claim_support"] == [] and three["answer_support"] == "abstained"
+
+
+def test_incomplete_or_misaligned_support_is_not_scored(tmp_path: Path) -> None:
+    trace = _trace(1, claims=[_bound("a" * 64), _bound("b" * 64)])
+    row = _support(1, "supported", "supported")
+    first, second = row["claims"]
+    for rows in [
+        [],
+        [row, row],
+        [row, _support(2)],
+        [row | {"trace_id": "old"}],
+        [row | {"claims": [first]}],
+        [row | {"claims": [first, first]}],
+        [row | {"claims": [second, first]}],
+        [row | {"claims": [first, second | {"sha256": "c" * 64}]}],
+        [row | {"claims": [first, second | {"verdict": "maybe"}]}],
+        [row | {"claims": [first, second | {"verdict": True}]}],
+        [row | {"claims": None}],
+    ]:
+        result = _run(tmp_path, [_query(1)], [trace], support=rows)
+        assert result.returncode == 2 and not result.stdout
+        assert "support.jsonl" in result.stderr
+
+
+def test_support_requires_exact_citations_per_claim(tmp_path: Path) -> None:
+    claims = [_bound("a" * 64, "ab"), _bound("b" * 64)]
+    trace = _trace(1, citations="ab", claims=claims)
+    row = _support(1, "supported", "supported")
+    first, second = row["claims"]
+    for reviews in [
+        [first, second | {"citations": _refs("ab")}],
+        [first | {"citations": _refs("ba")}, second],
+        [first | {"citations": _refs("ab")}, {"sha256": "b" * 64, "verdict": "supported"}],
+        [
+            first | {"citations": _refs("ab")},
+            second | {"citations": [{"id": "a", "revision": True}]},
+        ],
+    ]:
+        result = _run(tmp_path, [_query(1)], [trace], support=[row | {"claims": reviews}])
+        assert result.returncode == 2 and not result.stdout
+        assert "support.jsonl:1:" in result.stderr
+
+
+def test_paired_support_rejects_rebound_trace_even_with_matching_reviews(
+    tmp_path: Path,
+) -> None:
+    original = [_bound("a" * 64, "a"), _bound("b" * 64, "b")]
+    for citations, updated in [
+        ("ab", [_bound("a" * 64, "b"), _bound("b" * 64, "a")]),
+        ("ab", original[::-1]),
+        ("ab", [_bound("c" * 64), original[1]]),
+        ("ba", original),
+    ]:
+        traces = [_trace(1, citations=citations, claims=updated)]
+        before = [_trace(1, citations="ab", claims=original)]
+        reviews = [
+            _support(1) | {"claims": [c | {"verdict": "supported"} for c in claims]}
+            for claims in (updated, original)
+        ]
+        result = _run(
+            tmp_path,
+            [_query(1)],
+            traces,
+            before,
+            support=[reviews[0]],
+            baseline_support=[reviews[1]],
+        )
+        assert result.returncode == 2 and not result.stdout
+        assert "baseline.jsonl:1:" in result.stderr
+
+
+def test_support_rejects_reusing_a_trace_for_another_query(tmp_path: Path) -> None:
+    claims = [_bound("a" * 64)]
+    result = _run(
+        tmp_path,
+        [_query(1), _query(2)],
+        [_trace(1, claims=claims), _trace(2, claims=claims)],
+        [_trace(1, claims=claims, trace_number=2), _trace(2, claims=claims, trace_number=1)],
+        support=[_support(1, "supported"), _support(2, "supported")],
+        baseline_support=[
+            _support(2, "supported") | {"query_id": "1"},
+            _support(1, "supported") | {"query_id": "2"},
+        ],
+    )
+    assert result.returncode == 2 and not result.stdout
+    assert "baseline.jsonl:1:" in result.stderr
+
+
+def test_support_requires_traced_claims_even_for_abstentions(tmp_path: Path) -> None:
+    for trace, verdict in [
+        (_trace(1), _support(1, "supported")),
+        (_trace(1, citations=""), _support(1)),
+        (_trace(1, citations="", claims=[]), _support(1, "unclear")),
+    ]:
+        result = _run(tmp_path, [_query(1)], [trace], support=[verdict])
+        assert result.returncode == 2 and not result.stdout
+
+
+def test_new_unverified_answer_blocks_despite_unchanged_citations(tmp_path: Path) -> None:
+    traces = [_trace(i, claims=[_bound("a" * 64)]) for i in range(1, 5)]
+    clauses = [_claim(i, True) for i in range(1, 5)]
+    result = _run(
+        tmp_path,
+        [_query(i) for i in range(1, 5)],
+        traces,
+        traces,
+        claims=clauses,
+        baseline_claims=clauses,
+        baseline_support=[
+            _support(1, "supported"),
+            _support(2, "unsupported"),
+            _support(3, "unclear"),
+            _support(4, "unclear"),
+        ],
+        support=[
+            _support(1, "unsupported"),
+            _support(2, "supported"),
+            _support(3, "supported"),
+            _support(4, "unsupported"),
+        ],
+    )
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert report["baseline"]["support"]["answers"]["supported"] == 1
+    assert report["summary"]["support"]["answers"]["supported"] == 2
+    changes = report["changes"]
+    assert changes["regressions"] == changes["claims"]["regressions"] == []
+    assert changes["support"] == {"improvements": ["2", "3"], "regressions": ["1"]}
+
+
+def test_support_gate_counts_abstaining_as_safe_but_does_not_override_citation_loss(
+    tmp_path: Path,
+) -> None:
+    emitted = [_trace(1, claims=[_bound("a" * 64)])]
+    abstained = [_trace(1, citations="", claims=[], trace_number=2)]
+    uncertain, empty = [_support(1, "unclear")], [_support(2) | {"query_id": "1"}]
+    forward = _run(
+        tmp_path, [_query(1)], abstained, emitted, support=empty, baseline_support=uncertain
+    )
+    assert forward.returncode == 1, forward.stderr
+    changes = json.loads(forward.stdout)["changes"]
+    assert changes["regressions"] == ["1"]
+    assert changes["support"]["improvements"] == ["1"]
+    reverse = _run(
+        tmp_path, [_query(1)], emitted, abstained, support=uncertain, baseline_support=empty
+    )
+    assert reverse.returncode == 1, reverse.stderr
+    assert json.loads(reverse.stdout)["changes"]["support"]["regressions"] == ["1"]
+
+
+def test_support_comparison_requires_both_sides(tmp_path: Path) -> None:
+    traces = [_trace(1, claims=[_bound("a" * 64)])]
+    support = [_support(1, "supported")]
+    for before, current, previous in [
+        (None, support, support),
+        (traces, support, None),
+        (traces, None, support),
+        (traces, support, []),
+    ]:
+        result = _run(
+            tmp_path, [_query(1)], traces, before, support=current, baseline_support=previous
         )
         assert result.returncode == 2 and not result.stdout
 
