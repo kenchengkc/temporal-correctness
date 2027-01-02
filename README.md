@@ -96,6 +96,15 @@ or [run the quality and latency checks](docs/compare.md#measure-ranking-quality-
 Use `--judged-only` when you need relevance scores and trace timings
 without an exhaustive search against the corpus.
 
+### Check whether an answer used the evidence
+
+A passage can survive ranking and still disappear from the answer.
+[`revision-answers`](docs/answers.md) follows a reviewed source through search,
+ranking, the generator context and the final citations. Compare two MLflow
+exports in CI to catch a lost citation, a missing answer clause or a question
+the system should have declined. The [financial filing study](https://github.com/kenchengkc/the-financial-document-retrieval-engine/blob/main/docs/evaluations/answer_replay.md)
+uses this check on real SEC disclosures.
+
 ### Start from MLflow
 
 Already logging retrieval spans? Replace the `--run` and `--candidates`

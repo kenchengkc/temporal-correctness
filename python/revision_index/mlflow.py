@@ -53,12 +53,24 @@ def _attribute(attrs: dict[str, Any], name: str) -> Any:
         raise ValueError(f"invalid JSON in {key}: {exc}") from exc
 
 
-def _decode(span: dict[str, Any], trace_id: str) -> RecordedSpan:
+@dataclass(frozen=True, slots=True)
+class _Span:
+    query_id: str
+    cutoff: int
+    inputs: dict[str, Any]
+    trace_hex: str
+    span_id: str
+    start: int
+    end: int
+    outputs: object
+
+
+def _decode(span: dict[str, Any], trace_id: str, kind: str) -> _Span:
     if _fields(span.get("status"), "status").get("code") != "STATUS_CODE_OK":
-        raise ValueError("expected a successful retrieval span")
+        raise ValueError("expected a successful span")
     attrs = _fields(span.get("attributes"), "span attributes")
-    if _attribute(attrs, "spanType") != "RETRIEVER":
-        raise ValueError("selected span must have type RETRIEVER")
+    if _attribute(attrs, "spanType") != kind:
+        raise ValueError(f"selected span must have type {kind}")
     raw_id = _id(span, "trace_id", 16)
     if trace_id.startswith("trace:/"):
         location, _, suffix = trace_id.removeprefix("trace:/").partition("/")
@@ -72,7 +84,19 @@ def _decode(span: dict[str, Any], trace_id: str) -> RecordedSpan:
     inputs = _fields(_attribute(attrs, "spanInputs"), "span inputs")
     key = _text(inputs.get("query_id"), "query_id")
     cutoff = _time(inputs["cutoff"])
-    outputs = _attribute(attrs, "spanOutputs")
+    return _Span(
+        key,
+        cutoff,
+        inputs,
+        raw_id,
+        _id(span, "span_id", 8),
+        start,
+        end,
+        _attribute(attrs, "spanOutputs"),
+    )
+
+
+def _documents(outputs: object) -> tuple[Reference, ...]:
     if not isinstance(outputs, list):
         raise ValueError("expected a list of documents in mlflow.spanOutputs")
     hits = []
@@ -82,9 +106,7 @@ def _decode(span: dict[str, Any], trace_id: str) -> RecordedSpan:
         revision = _fields(item.get("metadata"), "document metadata")["revision"]
         _identity(doc_id, revision)
         hits.append(Reference(doc_id, revision))
-    return RecordedSpan(
-        key, cutoff, tuple(hits), trace_id, _id(span, "span_id", 8), end - start
-    )
+    return tuple(hits)
 
 
 class _Spans(Mapping[str, RecordedSpan]):
@@ -114,7 +136,7 @@ class _Spans(Mapping[str, RecordedSpan]):
         return int(count)
 
 
-def _insert_trace(db: sqlite3.Connection, row: dict[str, Any], names: set[str]) -> None:
+def _trace_data(row: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     info = _fields(row.get("info"), "trace info")
     trace_id = _text(info.get("trace_id"), "trace_id")
     if info.get("state") != "OK":
@@ -122,14 +144,20 @@ def _insert_trace(db: sqlite3.Connection, row: dict[str, Any], names: set[str]) 
     spans = _fields(row.get("data"), "trace data").get("spans")
     if not isinstance(spans, list) or not spans:
         raise ValueError("trace has no spans")
+    return trace_id, [_fields(item, "span") for item in spans]
+
+
+def _insert_trace(db: sqlite3.Connection, row: dict[str, Any], names: set[str]) -> None:
+    trace_id, spans = _trace_data(row)
     found: dict[str, dict[str, int]] = {name: {} for name in names}
-    for item in spans:
-        span = _fields(item, "span")
+    for span in spans:
         name = _text(span.get("name"), "span name")
         if name not in names:
             continue
-        call = _decode(span, trace_id)
-        hits = json.dumps([(h.id, h.revision) for h in call.hits], separators=(",", ":"))
+        call = _decode(span, trace_id, "RETRIEVER")
+        hits = json.dumps(
+            [(h.id, h.revision) for h in _documents(call.outputs)], separators=(",", ":")
+        )
         try:
             db.execute(
                 "INSERT INTO calls VALUES (?,?,?,?,?,?,?)",
@@ -140,7 +168,7 @@ def _insert_trace(db: sqlite3.Connection, row: dict[str, Any], names: set[str]) 
                     hits,
                     trace_id,
                     call.span_id,
-                    call.duration_ns,
+                    call.end - call.start,
                 ),
             )
         except sqlite3.IntegrityError as exc:
