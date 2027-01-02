@@ -142,6 +142,49 @@ def _run(
     )
 
 
+@pytest.mark.parametrize(
+    "before,after,status", [("before", "after", 0), ("after", "before", 1)]
+)
+def test_recorded_filing_answers(before: str, after: str, status: int) -> None:
+    example = Path(__file__).resolve().parents[2] / "examples" / "filing_answers"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "revision_index.answers",
+            "--corpus",
+            "corpus.jsonl",
+            "--queries",
+            "queries.jsonl",
+            "--traces",
+            f"{after}-traces.jsonl",
+            "--claims",
+            f"{after}-claims.jsonl",
+            "--baseline",
+            f"{before}-traces.jsonl",
+            "--baseline-claims",
+            f"{before}-claims.jsonl",
+        ],
+        cwd=example,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == status, result.stderr
+    report = json.loads(result.stdout)
+    changes = report["changes"]
+    direction = "regressions" if status else "improvements"
+    nike, costco, trading, exports = (
+        json.loads(line)["query_id"]
+        for line in (example / "queries.jsonl").read_text(encoding="utf-8").splitlines()
+    )
+    assert set(changes[direction]) == {nike, costco, trading}
+    assert set(changes["claims"][direction]) == {nike, costco}
+    assert changes["stages"]["search"][direction] == [nike]
+    outcomes = {row["query_id"]: row["diagnosis"] for row in report["queries"]}
+    assert outcomes[exports] == "search_miss"
+
+
 def test_distinguish_lost_evidence_from_abstention(tmp_path: Path) -> None:
     queries = [_query(1, ""), *(_query(n) for n in range(2, 8)), _query(8, "ac")]
     queries.extend([_query(9, "", abstain=True), _query(10, "", abstain=True)])

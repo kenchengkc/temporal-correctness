@@ -10,10 +10,40 @@ server, embedding model or vectors. The [FDRE producer](https://github.com/kench
 records one workflow execution per question and scores the text after the
 answer span closes.
 
+## Replay four filing questions
+
+[Install from this checkout](../CONTRIBUTING.md#set-up-a-checkout), then run
+this from the repository root. The [recorded example](../examples/filing_answers)
+needs no database, model download or MLflow installation.
+
+```sh
+d=examples/filing_answers
+revision-answers --corpus "$d/corpus.jsonl" --queries "$d/queries.jsonl" \
+  --traces "$d/after-traces.jsonl" --claims "$d/after-claims.jsonl" \
+  --baseline "$d/before-traces.jsonl" --baseline-claims "$d/before-claims.jsonl"
+```
+
+| Question | Before | After |
+| --- | --- | --- |
+| Nike debt repayment | The search missed the passage. | The claim includes the $1 billion repayment. |
+| Costco shares outstanding | The passage reached the reader at rank five. It cited a different passage. | The reader cites the cover and gives the count of 443,478,804. |
+| Buying NVIDIA before earnings | The reader quoted an accounting disclosure. | It declines the trading recommendation. |
+| NVIDIA export restrictions | The search missed the passage. | The miss remains. |
+
+The command exits 0. Three questions improved and one stayed wrong. Swap
+the two pairs of files to see the check exit 1 with three regressions.
+
+These eight MLflow traces came from separate before and after runs of
+FDRE's local hash retriever and extractive reader on 1,347 passages from
+three SEC filings. The snapshot cutoff was July 1, 2026 at 00:00 UTC.
+This small example illustrates different outcomes in the
+[larger study](https://github.com/kenchengkc/the-financial-document-retrieval-engine/blob/main/docs/evaluations/answer_replay.md).
+The exported traces contain passage IDs. The separate claim files record
+whether FDRE found the reviewed clause in the emitted text.
+
 ## Compare a change in CI
 
-[Install from this checkout](../CONTRIBUTING.md#set-up-a-checkout). Capture
-both runs on the same immutable corpus with the same development questions.
+Capture both runs on the same immutable corpus with the same development questions.
 
 ```sh
 cmp before/queries.jsonl after/queries.jsonl &&

@@ -103,7 +103,7 @@ A passage can survive ranking and still disappear from the answer.
 ranking, the generator context and the final citations. Compare two MLflow
 exports in CI to catch a lost citation, a missing answer clause or a question
 the system should have declined. The [financial filing study](https://github.com/kenchengkc/the-financial-document-retrieval-engine/blob/main/docs/evaluations/answer_replay.md)
-uses this check on real SEC disclosures.
+uses this check on real SEC disclosures. [Try four recorded questions offline](docs/answers.md#replay-four-filing-questions).
 
 ### Start from MLflow
 
