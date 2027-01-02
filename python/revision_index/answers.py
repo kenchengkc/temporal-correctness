@@ -539,6 +539,14 @@ def main() -> int:
         ):
             if enabled:
                 comparison = _changes(before, after, name)
+                if name == "relevance":
+                    comparison["withheld_cited_nonresponses"] = [
+                        key
+                        for key in overall["regressions"]
+                        if after[key]["abstained"]
+                        and before[key]["answer_support"] == "supported"
+                        and before[key]["answer_relevance"] == "nonresponsive"
+                    ]
                 changes[name] = comparison
                 failed = failed or bool(comparison["regressions"])
         report["changes"] = changes

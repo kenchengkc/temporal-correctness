@@ -706,7 +706,35 @@ def test_relevance_blocks_a_new_miss_despite_more_supported_responses(tmp_path: 
     assert result.returncode == 1, result.stderr
     changes = json.loads(result.stdout)["changes"]
     assert changes["regressions"] == changes["support"]["regressions"] == []
-    assert changes["relevance"] == {"improvements": ["2", "3"], "regressions": ["1"]}
+    assert changes["relevance"] == {
+        "improvements": ["2", "3"],
+        "regressions": ["1"],
+        "withheld_cited_nonresponses": [],
+    }
+
+
+def test_declining_a_cited_nonresponse_explains_but_does_not_waive_a_loss(
+    tmp_path: Path,
+) -> None:
+    result = _run(
+        tmp_path,
+        [_query(i) for i in range(1, 4)],
+        [_trace(i, citations="", claims=[], trace_number=i + 3) for i in range(1, 4)],
+        [_trace(i, claims=[_bound("a" * 64)], answer_sha256=_ANSWER) for i in range(1, 4)],
+        support=[
+            _support(i + 3) | {"query_id": str(i), "answer_relevance": "abstained"}
+            for i in range(1, 4)
+        ],
+        baseline_support=[
+            _support(i, "supported") | {"answer_relevance": v, "answer_sha256": _ANSWER}
+            for i, v in enumerate(("responsive", "nonresponsive", "unclear"), 1)
+        ],
+    )
+    assert result.returncode == 1, result.stderr
+    changes = json.loads(result.stdout)["changes"]
+    assert changes["regressions"] == ["1", "2", "3"]
+    assert changes["relevance"]["withheld_cited_nonresponses"] == ["2"]
+    assert changes["relevance"]["regressions"] == ["1"]
 
 
 @pytest.mark.parametrize("verdict", ["nonresponsive", "unclear", "responsive"])
@@ -730,6 +758,7 @@ def test_relevance_protects_useful_answers_and_safe_declines(
         assert result.returncode == int(fails), result.stderr
         change = json.loads(result.stdout)["changes"]["relevance"]
         assert change["regressions" if fails else "improvements"] == ["1"]
+        assert change["withheld_cited_nonresponses"] == []
 
 
 def test_missing_reason_only_where_reported(tmp_path: Path) -> None:

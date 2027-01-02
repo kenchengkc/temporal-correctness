@@ -181,6 +181,14 @@ including losses to abstention. The reverse changes count as improvements.
 Any regression fails the comparison. The citation, clause and support
 checks still apply independently.
 
+If the citation check fails while relevance improves, inspect
+`changes.relevance.withheld_cited_nonresponses`. These IDs lost a reviewed
+citation because the new run declined a previously supported answer that
+missed the question. They still fail the citation check. For example, a
+passage can give both timelines for qualifying a supplier. Quoting only
+the timeline for clinical trials misses a question about the case without
+trials, even when the answer cites the right passage.
+
 ## Read the diagnosis
 
 | Diagnosis | Check next |
